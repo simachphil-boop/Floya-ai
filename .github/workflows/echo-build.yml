@@ -1,0 +1,33 @@
+name: Build Floya echo test
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'patches/floya_echo.py'
+      - '.github/workflows/echo-build.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Fetch pinned upstream
+        run: |
+          git clone https://codeberg.org/Freeyourgadget/Gadgetbridge.git upstream
+          git -C upstream checkout e5507037086e5dd7388a47f731f8ed80f03a1823
+          python3 patches/floya_echo.py
+      - name: Install Android SDK
+        run: sdkmanager "platforms;android-37"
+      - name: Build test APK
+        working-directory: upstream
+        run: bash gradlew :app:assembleMainlineDebug --no-daemon
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Floya-echo-test
+          path: upstream/app/build/outputs/apk/mainline/debug/*.apk
+          if-no-files-found: error
