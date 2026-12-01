@@ -21,6 +21,8 @@ jobs:
           git clone https://codeberg.org/Freeyourgadget/Gadgetbridge.git upstream
           git -C upstream checkout e5507037086e5dd7388a47f731f8ed80f03a1823
           python3 patches/floya_echo.py
+      - name: Set up Android SDK
+        uses: android-actions/setup-android@v3
       - name: Install Android SDK
         run: sdkmanager "platforms;android-37"
       - name: Build test APK
