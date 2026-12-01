@@ -77,6 +77,15 @@ jobs:
             grep -E "platforms;android-36|build-tools;36" /tmp/sdk-packages.txt || true
             "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel=3 "platforms;android-36"
           fi
+      - name: Create the shared test signing key
+        run: |
+          set -euo pipefail
+          umask 077
+          KEYSTORE="$RUNNER_TEMP/floya-android-debug.p12"
+          keytool -genkeypair -keystore "$KEYSTORE" -storetype PKCS12 \
+            -storepass android -alias androiddebugkey -keyalg RSA -keysize 2048 \
+            -validity 3650 -dname "CN=Floya Debug" -noprompt
+          echo "FLOYA_DEBUG_KEYSTORE=$KEYSTORE" >> "$GITHUB_ENV"
       - name: Build test APK
         working-directory: upstream
         run: bash gradlew :app:assembleMainlineDebug --no-daemon
@@ -112,18 +121,13 @@ jobs:
         run: |
           set -euo pipefail
           umask 077
-          KEYSTORE="$HOME/.android/debug.keystore"
           SIGN_DIR=sign/debug
           test ! -e "$SIGN_DIR"
-          SIGN_TEMP=$(mktemp -d)
-          trap 'rm -rf "$SIGN_DIR" "$SIGN_TEMP"; rm -f "../.temp_band/$SIGN_DIR/private.pem"' EXIT
+          trap 'rm -rf "$SIGN_DIR"; rm -f "../.temp_band/$SIGN_DIR/private.pem"' EXIT
           mkdir -p "$SIGN_DIR"
-          keytool -exportcert -rfc -keystore "$KEYSTORE" -storepass android \
+          keytool -exportcert -rfc -keystore "$FLOYA_DEBUG_KEYSTORE" -storepass android \
             -alias androiddebugkey -file "$SIGN_DIR/certificate.pem"
-          keytool -importkeystore -srckeystore "$KEYSTORE" -srcstorepass android \
-            -srcalias androiddebugkey -destkeystore "$SIGN_TEMP/debug.p12" \
-            -deststoretype PKCS12 -deststorepass android -noprompt
-          openssl pkcs12 -in "$SIGN_TEMP/debug.p12" -passin pass:android -nocerts -noenc \
+          openssl pkcs12 -in "$FLOYA_DEBUG_KEYSTORE" -passin pass:android -nocerts -noenc \
             | openssl pkey -out "$SIGN_DIR/private.pem"
           CERT_SHA256=$(openssl x509 -in "$SIGN_DIR/certificate.pem" -outform DER | sha256sum | cut -d ' ' -f1)
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
@@ -156,3 +160,6 @@ jobs:
           fi
           sleep 45
           bash gradlew :app:testMainlineDebugUnitTest --tests '*XiaomiRpk*Test' --no-daemon
+      - name: Remove the test signing key
+        if: always()
+        run: rm -f "$RUNNER_TEMP/floya-android-debug.p12"
