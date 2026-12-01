@@ -77,9 +77,9 @@ jobs:
             grep -E "platforms;android-36|build-tools;36" /tmp/sdk-packages.txt || true
             "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel=3 "platforms;android-36"
           fi
-      - name: Test RPK transport and build APK
+      - name: Build test APK
         working-directory: upstream
-        run: bash gradlew :app:testMainlineDebugUnitTest --tests '*XiaomiRpk*Test' :app:assembleMainlineDebug --no-daemon
+        run: bash gradlew :app:assembleMainlineDebug --no-daemon
       - name: Verify test APK
         run: |
           set -euo pipefail
@@ -143,3 +143,16 @@ jobs:
           name: Floya-band9
           path: band/dist/*.rpk
           if-no-files-found: error
+      - name: Test Gadgetbridge RPK transport
+        working-directory: upstream
+        run: |
+          set -o pipefail
+          log=$(mktemp)
+          if bash gradlew :app:testMainlineDebugUnitTest --tests '*XiaomiRpk*Test' --no-daemon |& tee "$log"; then
+            exit 0
+          fi
+          if ! grep -Eq '429|Too Many Requests' "$log"; then
+            exit 1
+          fi
+          sleep 45
+          bash gradlew :app:testMainlineDebugUnitTest --tests '*XiaomiRpk*Test' --no-daemon
