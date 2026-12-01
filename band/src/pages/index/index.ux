@@ -1,0 +1,137 @@
+<template>
+  <div class="page">
+    <text class="title">Floya AI</text>
+    <text class="status">{{linkStatus}}</text>
+    <input class="button" type="button" value="Ping phone" onclick="ping" />
+    <text class="status">{{result}}</text>
+    <input class="button" type="button" value="Diagnose link" onclick="diagnose" />
+    <text class="status">{{diagnosisStatus}}</text>
+  </div>
+</template>
+
+<script>
+import interconnect from '@system.interconnect'
+import { PING, PONG, formatFailure, readMessage } from '../../common/protocol.mjs'
+
+const RESPONSE_TIMEOUT_MS = 10000
+
+export default {
+  private: {
+    linkStatus: 'Checking link…',
+    result: '',
+    diagnosisStatus: ''
+  },
+
+  onInit() {
+    this.connection = interconnect.instance()
+    this.connection.onmessage = event => {
+      if (readMessage(event) === PONG) this.finishPing('Phone replied')
+    }
+    this.connection.onopen = () => { this.linkStatus = 'Link open' }
+    this.connection.onclose = (data, code) => {
+      this.linkStatus = 'Link closed: ' + formatFailure(data, code)
+    }
+    this.connection.onerror = (data, code) => {
+      this.linkStatus = 'Link error: ' + formatFailure(data, code)
+    }
+    this.connection.getReadyState({
+      success: data => {
+        if (this.connection) this.linkStatus = data.status === 1 ? 'Link open' : 'Link closed'
+      },
+      fail: (data, code) => {
+        if (this.connection) this.linkStatus = 'Link: ' + formatFailure(data, code)
+      }
+    })
+  },
+
+  onDestroy() {
+    clearTimeout(this.timeout)
+    this.pending = null
+    this.connection.onmessage = null
+    this.connection.onopen = null
+    this.connection.onclose = null
+    this.connection.onerror = null
+    this.connection = null
+  },
+
+  ping() {
+    if (this.pending) return
+    const request = {}
+    this.pending = request
+    this.result = 'Sending ping…'
+    this.timeout = setTimeout(() => {
+      this.finishPing(request.accepted ? 'Sent, no phone reply' : 'No send confirmation')
+    }, RESPONSE_TIMEOUT_MS)
+    this.connection.send({
+      data: PING,
+      success: () => {
+        if (this.pending !== request) return
+        request.accepted = true
+        this.result = 'Sent, waiting for reply…'
+      },
+      fail: (data, code) => {
+        if (this.pending === request) this.finishPing('Send failed: ' + formatFailure(data, code))
+      }
+    })
+  },
+
+  diagnose() {
+    const connection = this.connection
+    if (typeof connection.diagnosis !== 'function') {
+      this.diagnosisStatus = 'Diagnosis unavailable'
+      return
+    }
+    this.diagnosisStatus = 'Diagnosing…'
+    connection.diagnosis({
+      success: data => {
+        if (this.connection !== connection) return
+        if (data.status === 0) this.diagnosisStatus = 'Diagnosis: connected'
+        else this.diagnosisStatus = 'Diagnosis: ' + formatFailure(undefined, data.status)
+      },
+      fail: (data, code) => {
+        if (this.connection === connection) this.diagnosisStatus = 'Diagnosis: ' + formatFailure(data, code)
+      }
+    })
+  },
+
+  finishPing(status) {
+    clearTimeout(this.timeout)
+    this.pending = null
+    this.result = status
+  }
+}
+</script>
+
+<style>
+.page {
+  width: 192px;
+  height: 490px;
+  padding: 18px;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  background-color: #111827;
+}
+.title {
+  color: #ffffff;
+  font-size: 24px;
+  text-align: center;
+}
+.status {
+  width: 155px;
+  margin-top: 20px;
+  color: #dbeafe;
+  font-size: 16px;
+  text-align: center;
+  lines: 4;
+}
+.button {
+  width: 150px;
+  height: 47px;
+  margin-top: 20px;
+  border-radius: 12px;
+  color: #ffffff;
+  background-color: #2453c6;
+  font-size: 17px;
+}
+</style>

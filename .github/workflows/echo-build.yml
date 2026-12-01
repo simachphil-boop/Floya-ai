@@ -74,10 +74,52 @@ jobs:
           apks=(upstream/app/build/outputs/apk/mainline/debug/*.apk)
           test "${#apks[@]}" -gt 0
           for apk in "${apks[@]}"; do
-            "$APKSIGNER" verify "$apk"
+            "$APKSIGNER" verify --print-certs "$apk"
+            test "$("$(dirname "$APKSIGNER")/aapt2" dump packagename "$apk")" = com.floya.ai.band9
           done
       - uses: actions/upload-artifact@v4
         with:
           name: Floya-echo-test
           path: upstream/app/build/outputs/apk/mainline/debug/*.apk
+          if-no-files-found: error
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+          cache: npm
+          cache-dependency-path: band/package-lock.json
+      - name: Test band message handling
+        working-directory: band
+        run: |
+          npm ci
+          npm test
+      - name: Build RPK with the APK debug signing certificate
+        working-directory: band
+        run: |
+          set -euo pipefail
+          umask 077
+          KEYSTORE="$HOME/.android/debug.keystore"
+          SIGN_DIR=sign/debug
+          test ! -e "$SIGN_DIR"
+          SIGN_TEMP=$(mktemp -d)
+          trap 'rm -rf "$SIGN_DIR" "$SIGN_TEMP"; rm -f "../.temp_band/$SIGN_DIR/private.pem"' EXIT
+          mkdir -p "$SIGN_DIR"
+          keytool -exportcert -rfc -keystore "$KEYSTORE" -storepass android \
+            -alias androiddebugkey -file "$SIGN_DIR/certificate.pem"
+          keytool -importkeystore -srckeystore "$KEYSTORE" -srcstorepass android \
+            -srcalias androiddebugkey -destkeystore "$SIGN_TEMP/debug.p12" \
+            -deststoretype PKCS12 -deststorepass android -noprompt
+          openssl pkcs12 -in "$SIGN_TEMP/debug.p12" -passin pass:android -nocerts -noenc \
+            | openssl pkey -out "$SIGN_DIR/private.pem"
+          CERT_SHA256=$(openssl x509 -in "$SIGN_DIR/certificate.pem" -outform DER | sha256sum | cut -d ' ' -f1)
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          for apk in ../upstream/app/build/outputs/apk/mainline/debug/*.apk; do
+            APK_CERT_SHA256=$("$APKSIGNER" verify --print-certs "$apk" | awk '/^Signer #1 certificate SHA-256 digest:/ {print $NF}')
+            test "$APK_CERT_SHA256" = "$CERT_SHA256"
+          done
+          npm run build
+          node verify-signing.cjs "$SIGN_DIR/certificate.pem" dist/*.rpk
+      - uses: actions/upload-artifact@v4
+        with:
+          name: Floya-band9
+          path: band/dist/*.rpk
           if-no-files-found: error

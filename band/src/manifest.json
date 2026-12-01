@@ -1,0 +1,17 @@
+{
+  "package": "com.floya.ai.band9",
+  "name": "Floya AI",
+  "versionName": "0.1.0",
+  "versionCode": 1,
+  "minPlatformVersion": 1000,
+  "icon": "/common/icon.png",
+  "deviceTypeList": ["watch"],
+  "features": [{ "name": "system.interconnect" }],
+  "config": { "designWidth": 192 },
+  "router": {
+    "entry": "pages/index",
+    "pages": {
+      "pages/index": { "component": "index" }
+    }
+  }
+}

@@ -1,0 +1,13 @@
+{
+  "name": "floya-band9",
+  "version": "0.1.0",
+  "private": true,
+  "engines": { "node": ">=18" },
+  "scripts": {
+    "build": "node build.cjs",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "aiot-toolkit": "2.0.5"
+  }
+}

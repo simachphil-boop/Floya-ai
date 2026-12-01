@@ -1,18 +1,19 @@
 diff --git a/app/build.gradle.kts b/app/build.gradle.kts
-index 841b16f..9bf778a 100644
+index 841b16f..7f61f5e 100644
 --- a/app/build.gradle.kts
 +++ b/app/build.gradle.kts
-@@ -148,6 +148,10 @@ android {
-     }
+@@ -182,6 +182,11 @@ val flavorVersionNameSuffixes: Provider<Map<String, String>> = providers.provide
+ }
  
-     buildTypes {
-+        getByName("debug") {
-+            applicationIdSuffix = ".floyatest"
-+        }
+ androidComponents {
++    onVariants(selector().withBuildType("debug").withFlavor("device_type" to "mainline")) { variant ->
++        // Xiaomi Vela interconnect matches the Android package to the RPK package.
++        variant.applicationId.set("com.floya.ai.band9")
++    }
 +
-         getByName("release") {
-             isMinifyEnabled = true
-             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
+     onVariants(selector().all()) { variant ->
+         variant.resValues.put(
+             variant.makeResValueKey("string", "applicationId"),
 diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
 index 5cf5ec5..7573115 100644
 --- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
