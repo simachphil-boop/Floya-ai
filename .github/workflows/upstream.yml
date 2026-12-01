@@ -1,0 +1,25 @@
+name: Retrieve Gadgetbridge source
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/upstream.yml'
+permissions:
+  contents: read
+jobs:
+  retrieve:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fetch upstream
+        run: git clone --depth 1 https://codeberg.org/Freeyourgadget/Gadgetbridge.git upstream
+      - name: Inspect RPK implementation
+        run: |
+          git -C upstream rev-parse HEAD > upstream-revision.txt
+          find upstream -iname '*rpk*' -o -iname '*xiaomi*.proto' | tee upstream-files.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gadgetbridge-source
+          path: |
+            upstream/
+            upstream-revision.txt
+            upstream-files.txt
