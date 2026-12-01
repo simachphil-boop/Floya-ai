@@ -23,6 +23,21 @@ jobs:
           git -C upstream checkout e5507037086e5dd7388a47f731f8ed80f03a1823
           python3 patches/floya_echo.py
           python3 -c 'from pathlib import Path; p=Path("upstream/app/build.gradle.kts"); s=p.read_text(); assert "release(37)" in s; p.write_text(s.replace("release(37)", "release(36)", 1))'
+      - name: Resolve build-logic plugin dependencies from Maven Central
+        run: |
+          python3 - <<'PY'
+          from pathlib import Path
+
+          settings = Path("upstream/build-logic/settings.gradle.kts")
+          settings.write_text("""pluginManagement {
+              repositories {
+                  mavenCentral()
+                  gradlePluginPortal()
+              }
+          }
+
+          """ + settings.read_text())
+          PY
       - name: Align dependencies with API 36
         run: |
           cat >> upstream/app/build.gradle.kts <<'EOF'
