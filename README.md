@@ -1,6 +1,6 @@
 # Floya AI
 
-Xiaomi Smart Band 9 ↔ Android. The current build is an echo diagnostic for the assistant transport. Sending prompts to an AI provider and storing provider credentials on the phone are planned features.
+Xiaomi Smart Band 9 ↔ Android. The current build is an echo diagnostic for the assistant transport. The grouped character keyboard, opt-in AI provider and local credential storage are planned features.
 
 ## Install
 
@@ -10,9 +10,17 @@ Xiaomi Smart Band 9 ↔ Android. The current build is an echo diagnostic for the
 
 ## Check on a Smart Band 9
 
-1. Open Floya on the band and send a ping. Record the status and any numeric Xiaomi error shown. A successful send callback and a received `FLOYA_PONG` are separate observations.
+1. Open Floya on the band and select **Ping phone**. **Sent, waiting for reply…** records the Xiaomi send callback. **Phone replied** records receipt of `FLOYA_PONG`. If either step fails, select **Diagnose link** and record the status and numeric Xiaomi error.
 2. In the phone's Gadgetbridge log, look for the incoming RPK command and the queued reply. Record the band firmware version and whether the reply reached Floya. Avoid sharing Bluetooth keys, full device addresses, or raw user payloads.
 3. To verify phone → band independently, enable the per-device intent API permission for watch app messages and send `FLOYA_PONG` via `SEND_WATCH_APP_MESSAGE` with `appId=com.floya.ai.band9` and the target `device`. [Gadgetbridge intent API](https://gadgetbridge.org/internals/automations/intents/#watch-app-messages-api)
+
+With the test app running, use Android Debug Bridge and set the device address locally.
+
+```sh
+adb shell am broadcast -p com.floya.ai.band9 \
+  -a nodomain.freeyourgadget.gadgetbridge.command.SEND_WATCH_APP_MESSAGE \
+  --es device '<BAND_MAC>' --es appId com.floya.ai.band9 --es payload FLOYA_PONG
+```
 
 The pinned Gadgetbridge schema defines `Command.rpk` (field 22), `Rpk.rpkMessage` (field 9), and `RpkMessage.app` and `payload` (fields 1 and 2). The field number and command subtype are separate. The outbound path already tests the launch (4), launched (6), message (8), and session-end (7) sequence against upstream fixtures. The inbound handler's subtype 9 and any firmware-specific acknowledgement still need a Band 9 trace. [Gadgetbridge upstream](https://codeberg.org/Freeyourgadget/Gadgetbridge)
 
