@@ -15,12 +15,13 @@ jobs:
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
-          java-version: '17'
+          java-version: '21'
       - name: Fetch pinned upstream
         run: |
           git clone https://codeberg.org/Freeyourgadget/Gadgetbridge.git upstream
           git -C upstream checkout e5507037086e5dd7388a47f731f8ed80f03a1823
           python3 patches/floya_echo.py
+          python3 -c 'from pathlib import Path; p=Path("upstream/app/build.gradle.kts"); s=p.read_text(); assert "release(37)" in s; p.write_text(s.replace("release(37)", "release(36)", 1))'
       - name: Use preinstalled Android SDK
         run: |
           set -euo pipefail
@@ -31,13 +32,13 @@ jobs:
           echo "ANDROID_SDK_ROOT=$SDK_ROOT" >> "$GITHUB_ENV"
           echo "$SDK_ROOT/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
           "$SDKMANAGER" --version
-          if [ ! -f "$SDK_ROOT/platforms/android-37/android.jar" ]; then
+          if [ ! -f "$SDK_ROOT/platforms/android-36/android.jar" ]; then
             set +o pipefail
             yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel=3 --licenses > /dev/null
             set -o pipefail
             "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel=3 --list > /tmp/sdk-packages.txt
-            grep -E "platforms;android-37|platforms;android-CinnamonBun|build-tools;37" /tmp/sdk-packages.txt || true
-            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel=3 "platforms;android-37"
+            grep -E "platforms;android-36|build-tools;36" /tmp/sdk-packages.txt || true
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel=3 "platforms;android-36"
           fi
       - name: Build test APK
         working-directory: upstream
