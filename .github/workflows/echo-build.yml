@@ -33,9 +33,11 @@ jobs:
           "$SDKMANAGER" --version
           if [ ! -f "$SDK_ROOT/platforms/android-37/android.jar" ]; then
             set +o pipefail
-            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses > /dev/null
+            yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel=3 --licenses > /dev/null
             set -o pipefail
-            "$SDKMANAGER" --sdk_root="$SDK_ROOT" "platforms;android-37"
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel=3 --list > /tmp/sdk-packages.txt
+            grep -E "platforms;android-37|platforms;android-CinnamonBun|build-tools;37" /tmp/sdk-packages.txt || true
+            "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel=3 "platforms;android-37"
           fi
       - name: Build test APK
         working-directory: upstream
