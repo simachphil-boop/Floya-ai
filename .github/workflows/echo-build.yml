@@ -3,7 +3,8 @@ on:
   workflow_dispatch:
   push:
     paths:
-      - 'patches/floya_echo.py'
+      - 'patches/**'
+      - 'band/**'
       - '.github/workflows/echo-build.yml'
 permissions:
   contents: read
@@ -61,9 +62,20 @@ jobs:
             grep -E "platforms;android-36|build-tools;36" /tmp/sdk-packages.txt || true
             "$SDKMANAGER" --sdk_root="$SDK_ROOT" --channel=3 "platforms;android-36"
           fi
-      - name: Build test APK
+      - name: Test RPK transport and build APK
         working-directory: upstream
-        run: bash gradlew :app:assembleMainlineDebug --no-daemon
+        run: bash gradlew :app:testMainlineDebugUnitTest --tests '*XiaomiRpk*Test' :app:assembleMainlineDebug --no-daemon
+      - name: Verify test APK
+        run: |
+          set -euo pipefail
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort -V | tail -n 1)
+          test -x "$APKSIGNER"
+          shopt -s nullglob
+          apks=(upstream/app/build/outputs/apk/mainline/debug/*.apk)
+          test "${#apks[@]}" -gt 0
+          for apk in "${apks[@]}"; do
+            "$APKSIGNER" verify "$apk"
+          done
       - uses: actions/upload-artifact@v4
         with:
           name: Floya-echo-test
