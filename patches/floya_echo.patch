@@ -29,7 +29,7 @@ index 841b16f..927847f 100644
          variant.resValues.put(
              variant.makeResValueKey("string", "applicationId"),
 diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
-index 5cf5ec5..7573115 100644
+index 5cf5ec5..ca89c8a 100644
 --- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
 +++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
 @@ -18,9 +18,12 @@ package nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.services;
@@ -70,7 +70,7 @@ index 5cf5ec5..7573115 100644
              case CMD_RPK_LAUNCHED:
                  onWearAppLaunched(cmd.getRpk().getRpkDel());
                  return;
-@@ -115,6 +129,30 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+@@ -115,6 +129,39 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
          LOG.warn("Unknown rpk command {}: {}", cmd.getSubtype(), GB.hexdump(cmd.toByteArray()));
      }
  
@@ -88,8 +88,17 @@ index 5cf5ec5..7573115 100644
 +        try {
 +            final JSONObject request = new JSONObject(payload.toStringUtf8());
 +            if ("ping".equals(request.optString("type")) && "FLOYA_PING".equals(request.optString("text"))) {
-+                LOG.info("Floya ping received; queuing pong");
-+                sendWearAppMessage(FLOYA_APP_ID, "FLOYA_PONG".getBytes(StandardCharsets.UTF_8));
++                final RpkInfoList app = incoming.getApp();
++                if (app.getSha().size() != 20) {
++                    LOG.debug("Floya ping has no valid app hash");
++                    return;
++                }
++                // A ping arrives from an open interconnect session. The Band 9 does
++                // not acknowledge a second launch while Floya is already open.
++                LOG.info("Floya ping received; replying in the open RPK session");
++                getSupport().sendCommand("wear app reply " + FLOYA_APP_ID,
++                        buildMessageCommand(rpkRef(FLOYA_APP_ID, app.getSha()),
++                                "FLOYA_PONG".getBytes(StandardCharsets.UTF_8)));
 +            } else {
 +                LOG.debug("Unrecognized Floya RPK request");
 +            }
@@ -102,7 +111,7 @@ index 5cf5ec5..7573115 100644
       * Send a message to an app installed on the band, as observed between the official app and the band:
       * launch the app (CMD_RPK_LAUNCH), wait for CMD_RPK_LAUNCHED, send CMD_RPK_MESSAGE, end with CMD_RPK_SESSION_END.
 diff --git a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkMessageFlowTest.java b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkMessageFlowTest.java
-index 6e0cb0e..6bb4ebf 100644
+index 6e0cb0e..e78f51f 100644
 --- a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkMessageFlowTest.java
 +++ b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkMessageFlowTest.java
 @@ -17,6 +17,7 @@ import java.util.List;
@@ -123,31 +132,22 @@ index 6e0cb0e..6bb4ebf 100644
      private static final ByteString SHA = ByteString.copyFrom(new byte[20]);
      private static final byte[] PAYLOAD = "{\"value\":1}".getBytes(StandardCharsets.UTF_8);
  
-@@ -90,6 +94,54 @@ public class XiaomiRpkMessageFlowTest {
+@@ -90,6 +94,45 @@ public class XiaomiRpkMessageFlowTest {
          Assert.assertTrue(sentCommands().isEmpty());
      }
  
 +    @Test
-+    public void floyaPingReturnsPongThroughLaunchAndSessionEnd() throws Exception {
++    public void floyaPingRepliesInTheOpenSession() throws Exception {
 +        final XiaomiProto.Command ping = incomingMessage(FLOYA_APP_ID, FLOYA_PING);
 +        service.handleCommand(XiaomiProto.Command.parseFrom(ping.toByteArray()));
-+        Mockito.verify(support).sendCommand(Mockito.anyString(), Mockito.eq(XiaomiRpkService.COMMAND_TYPE),
-+                Mockito.eq(XiaomiRpkService.CMD_RPK_LIST));
-+        Assert.assertTrue(sentCommands().isEmpty());
 +
-+        service.handleCommand(rpkList(FLOYA_APP_ID));
-+        final XiaomiProto.Command launch = single(sentCommands());
-+        Assert.assertEquals(XiaomiRpkService.CMD_RPK_LAUNCH, launch.getSubtype());
-+        Assert.assertEquals(FLOYA_APP_ID, launch.getRpk().getRpkLaunch().getWearPackage());
-+
-+        service.handleCommand(launched(FLOYA_APP_ID));
-+        final List<XiaomiProto.Command> sent = sentCommands();
-+        Assert.assertEquals(3, sent.size());
-+        Assert.assertEquals(XiaomiRpkService.CMD_RPK_MESSAGE, sent.get(1).getSubtype());
-+        final RpkMessage pong = sent.get(1).getRpk().getRpkMessage();
++        Mockito.verify(support, Mockito.never()).sendCommand(Mockito.anyString(), Mockito.anyInt(), Mockito.anyInt());
++        final XiaomiProto.Command reply = single(sentCommands());
++        Assert.assertEquals(XiaomiRpkService.COMMAND_TYPE, reply.getType());
++        Assert.assertEquals(XiaomiRpkService.CMD_RPK_MESSAGE, reply.getSubtype());
++        final RpkMessage pong = reply.getRpk().getRpkMessage();
 +        Assert.assertEquals(XiaomiRpkService.rpkRef(FLOYA_APP_ID, SHA), pong.getApp());
 +        Assert.assertEquals("FLOYA_PONG", pong.getPayload().toStringUtf8());
-+        Assert.assertEquals(XiaomiRpkService.CMD_RPK_SESSION_END, sent.get(2).getSubtype());
 +    }
 +
 +    @Test

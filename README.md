@@ -11,7 +11,7 @@ Xiaomi Smart Band 9 ↔ Android. The current build is an echo diagnostic for the
 ## Check on a Smart Band 9
 
 1. Open Floya on the band and select **Ping phone**. **Sent, waiting for reply…** records the Xiaomi send callback. **Phone replied** records receipt of `FLOYA_PONG`. If either step fails, select **Diagnose link** and record the status and numeric Xiaomi error.
-2. In the phone's Gadgetbridge log, look for the incoming RPK command and the queued reply. Record the band firmware version and whether the reply reached Floya. Avoid sharing Bluetooth keys, full device addresses, or raw user payloads.
+2. In the phone's Gadgetbridge log, look for the incoming RPK command and the reply sent in the open RPK session. Record the band firmware version and whether the reply reached Floya. Avoid sharing Bluetooth keys, full device addresses, or raw user payloads.
 3. To verify phone → band independently, enable the per-device intent API permission for watch app messages and send `FLOYA_PONG` via `SEND_WATCH_APP_MESSAGE` with `appId=com.floya.ai.band9` and the target `device`. [Gadgetbridge intent API](https://gadgetbridge.org/internals/automations/intents/#watch-app-messages-api)
 
 With the test app running, use Android Debug Bridge and set the device address locally.
@@ -22,7 +22,7 @@ adb shell am broadcast -p com.floya.ai.band9 \
   --es device '<BAND_MAC>' --es appId com.floya.ai.band9 --es payload FLOYA_PONG
 ```
 
-The pinned Gadgetbridge schema defines `Command.rpk` (field 22), `Rpk.rpkMessage` (field 9), and `RpkMessage.app` and `payload` (fields 1 and 2). The field number and command subtype are separate. The outbound path already tests the launch (4), launched (6), message (8), and session-end (7) sequence against upstream fixtures. The inbound handler's subtype 9 and any firmware-specific acknowledgement still need a Band 9 trace. [Gadgetbridge upstream](https://codeberg.org/Freeyourgadget/Gadgetbridge)
+The pinned Gadgetbridge schema defines `Command.rpk` (field 22), `Rpk.rpkMessage` (field 9), and `RpkMessage.app` and `payload` (fields 1 and 2). The field number and command subtype are separate. The outbound path already tests the launch (4), launched (6), message (8), and session-end (7) sequence against upstream fixtures. A Smart Band 9 trace confirmed incoming Floya pings on subtype 9. The band sent subtype 6 when launched externally, but withheld it in the observed attempts to launch Floya again after an inbound ping. Floya now sends the echo on the open session. Delivery to the RPK with that change still needs a device test. [Gadgetbridge upstream](https://codeberg.org/Freeyourgadget/Gadgetbridge)
 
 The original callback that displayed `Send fail undefined` is absent from the source history. The Xiaomi API documents `fail(data, code)` and shows an event with `data` and `code` properties. Floya handles both forms so a timeout (204) and a disconnected session (1006) can be distinguished on the band. [Xiaomi Vela interconnect API](https://iot.mi.com/vela/quickapp/en/features/network/interconnect.html#connect-send-object)
 
