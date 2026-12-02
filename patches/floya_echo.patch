@@ -342,3 +342,29 @@ index 6e0cb0e..e78f51f 100644
      private List<XiaomiProto.Command> sentCommands() {
          final ArgumentCaptor<XiaomiProto.Command> captor = ArgumentCaptor.forClass(XiaomiProto.Command.class);
          Mockito.verify(support, Mockito.atLeast(0)).sendCommand(Mockito.anyString(), captor.capture());
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/discovery/DiscoveryActivityV2.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/discovery/DiscoveryActivityV2.java
+index 3765fcd..041876a 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/discovery/DiscoveryActivityV2.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/discovery/DiscoveryActivityV2.java
+@@ -329,11 +329,19 @@ public class DiscoveryActivityV2 extends AbstractGBActivity implements AdapterVi
+ 
+         refreshDeviceList(false);
+ 
+-        // Pre-add currently connected devices, as those will not trigger discovery events
+-        // Paired devices that are not connected do not need to be added, as those will be discovered
++        // Connected devices do not trigger discovery events. Also include a bonded
++        // Smart Band 9, which may not advertise after reinstalling Gadgetbridge.
+         try {
+             final Set<BluetoothDevice> pairedDevices = BluetoothAdapter.getDefaultAdapter().getBondedDevices();
+             for (final BluetoothDevice device : pairedDevices) {
++                final var uuids = device.getUuids();
++                final GBDeviceCandidate candidate = new GBDeviceCandidate(device, (short) -1, uuids, null);
++                if (DeviceHelper.getInstance().resolveDeviceType(candidate) == DeviceType.MIBAND9) {
++                    LOG.debug("Offering bonded Smart Band 9 from Android Bluetooth");
++                    deviceFoundProcessor.scheduleProcessing(new GBScanEvent(device, (short) -1, uuids, null, null));
++                    continue;
++                }
++
+                 try {
+                     @SuppressWarnings("JavaReflectionMemberAccess") final Method isConnectedMethod = device.getClass().getMethod("isConnected");
+                     final Boolean isConnected = (Boolean) isConnectedMethod.invoke(device);
