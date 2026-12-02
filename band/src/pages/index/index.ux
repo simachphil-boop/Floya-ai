@@ -1,7 +1,7 @@
 <template>
   <div class="page">
     <text class="title">Floya AI</text>
-    <text class="status">{{linkStatus}}</text>
+    <text class="link-status">{{linkStatus}}</text>
     <div if="{{screen === 'chat'}}" class="panel">
       <text class="preview">{{draft || 'Набери вопрос'}}</text>
       <list class="chat-list">
@@ -36,9 +36,10 @@ import interconnect from '@system.interconnect'
 import { PING, PONG, formatFailure, readMessage } from '../../common/protocol.mjs'
 
 const RESPONSE_TIMEOUT_MS = 10000
-const GROUPS = {
-  ru: ['АБВ', 'ГДЕ', 'ЁЖЗ', 'ИЙК', 'ЛМН', 'ОПР', 'СТУ', 'ФХЦ', 'ЧШЩ', 'ЪЫЬ', 'ЭЮЯ', '?!,', '012', '345', '678', '9.-'],
-  en: ['ABC', 'DEF', 'GHI', 'JKL', 'MNO', 'PQR', 'STU', 'VWX', 'YZ', '?!,', '012', '345', '678', '9.-']
+const SYMBOLS = '?!,0123456789.-'
+const KEYS = {
+  ru: ('АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ' + SYMBOLS).split(''),
+  en: ('ABCDEFGHIJKLMNOPQRSTUVWXYZ' + SYMBOLS).split('')
 }
 
 export default {
@@ -49,8 +50,7 @@ export default {
     screen: 'chat',
     draft: '',
     alphabet: 'ru',
-    selected: '',
-    keys: GROUPS.ru,
+    keys: KEYS.ru,
     answerText: ''
   },
 
@@ -114,19 +114,11 @@ export default {
 
   layout() {
     this.alphabet = this.alphabet === 'ru' ? 'en' : 'ru'
-    this.selected = ''
-    this.keys = GROUPS[this.alphabet]
+    this.keys = KEYS[this.alphabet]
   },
 
   selectKey(key) {
-    if (!this.selected) {
-      this.selected = key
-      this.keys = key.split('')
-      return
-    }
-    this.draft += this.draft.length < 120 ? key.toLowerCase() : ''
-    this.selected = ''
-    this.keys = GROUPS[this.alphabet]
+    if (this.draft.length < 120) this.draft += key.toLowerCase()
   },
 
   space() {
@@ -226,6 +218,14 @@ export default {
   font-size: 24px;
   text-align: center;
 }
+.link-status {
+  width: 168px;
+  height: 34px;
+  color: #dbeafe;
+  font-size: 15px;
+  text-align: center;
+  lines: 2;
+}
 .status {
   width: 155px;
   margin-top: 20px;
@@ -245,7 +245,7 @@ export default {
 }
 .panel { width: 174px; flex-direction: column; align-items: center; }
 .preview { width: 165px; height: 55px; lines: 2; color: #ffffff; font-size: 15px; }
-.chat-list { width: 165px; height: 210px; }
+.chat-list { width: 165px; height: 224px; flex-direction: column; }
 .key-row { width: 165px; height: 46px; flex-direction: row; }
 .answer { width: 165px; height: 285px; color: #ffffff; font-size: 16px; lines: 12; }
 .key { width: 165px; height: 44px; border-radius: 9px; background-color: #2453c6; color: #ffffff; text-align: center; font-size: 20px; }

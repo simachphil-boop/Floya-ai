@@ -1,6 +1,6 @@
 # Floya AI
 
-Xiaomi Smart Band 9 ↔ Android assistant, with PocketPal providing answers on the phone.
+Xiaomi Smart Band 9 ↔ Android assistant, with a local OpenAI-compatible server providing answers on the phone.
 
 ## Install
 
@@ -8,11 +8,11 @@ Xiaomi Smart Band 9 ↔ Android assistant, with PocketPal providing answers on t
 2. Install the APK and pair the band normally in the Floya test instance of Gadgetbridge. The APK and RPK use `com.floya.ai.band9` and share the debug signing certificate for that run. Use the two artifacts from the same run because the certificate can change between runs.
 3. Open the `.rpk` on the phone in the test instance of Gadgetbridge and install it on the connected band. If the band already has a version of Floya signed with a different certificate, replace that RPK. If Android rejects the APK with a provider conflict from another Gadgetbridge or Pebble installation, use a test phone without the conflicting provider.
 
-## Try PocketPal chat
+## Try Floya chat
 
-1. Load a model in PocketPal on the same Android phone. Turn on **Serve the loaded model** at port **8080**. Leave **Allow other devices on the network** off. This build expects the default local server without an API key.
+1. Load a model on the same Android phone using PocketPal or ServLlama. Start only one server at a time on `http://127.0.0.1:8080/v1`. In PocketPal use **Serve the loaded model**. In ServLlama use **Server**, select the installed model, and select **Localhost**. Floya's local client expects the server on this phone with LAN access off and the optional API key empty.
 2. Launch Floya from the phone as described below if opening it manually leaves the link closed.
-3. On the band, tap a character group, then tap a letter. Use **РУ/EN** to change the keyboard and **Спросить** to send. The reply appears above **К вопросу**. Each question starts a new model conversation.
+3. On the band, scroll down to a character and tap it. The list stays at the same position while typing. Use **РУ/EN** to change the keyboard and **Спросить** to send. The reply appears above **К вопросу**. Each question starts a new model conversation.
 4. Use **Проверить связь** on the band to open the existing Ping and diagnostics screen.
 
 ### Use Floya with the phone screen off
@@ -21,7 +21,7 @@ In PocketPal settings, turn off **Auto Offload/Load** so the model stays loaded 
 
 If PocketPal stops serving in the background on Huawei, open Android **Settings → App launch → PocketPal → Manage manually** and enable **Run in background**. Menu names vary by Android version. [Huawei background app guide](https://consumer.huawei.com/nz/support/content/en-us00428704/)
 
-**Телефон получил вопрос** means Gadgetbridge received the request and is waiting for PocketPal. If the band never shows this message, check the Floya link with **Ping phone**. If PocketPal becomes unreachable, open it again, load the model, and verify **Serving** before repeating the test.
+**Телефон получил вопрос** means Gadgetbridge received the request and is waiting for the local model server. If the band never shows this message, check the Floya link with **Ping phone**. If PocketPal becomes unreachable, open it again, load the model, and verify **Serving** before repeating the test.
 
 ## Check on a Smart Band 9
 

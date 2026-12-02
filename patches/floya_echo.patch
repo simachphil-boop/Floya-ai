@@ -45,10 +45,10 @@ index 160485c..d6b4c26 100644
      <uses-permission android:name="nodomain.freeyourgadget.internethelper.INTERNET"/>
 diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/FloyaPocketPal.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/FloyaPocketPal.java
 new file mode 100644
-index 0000000..291c3b7
+index 0000000..19e9691
 --- /dev/null
 +++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/FloyaPocketPal.java
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,115 @@
 +package nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.services;
 +
 +import org.json.JSONArray;
@@ -71,20 +71,42 @@ index 0000000..291c3b7
 +    private FloyaPocketPal() {}
 +
 +    static String answer(final String question) throws IOException, JSONException {
-+        final String model = request("/models", null, MODEL_READ_TIMEOUT_MS)
-+                .getJSONArray("data").getJSONObject(0).getString("id");
++        final JSONArray models = request("/models", null, MODEL_READ_TIMEOUT_MS).optJSONArray("data");
++        if (models == null) {
++            throw new BackendException("Сервер вернул неожиданный список моделей");
++        }
++        final JSONObject firstModel = models.optJSONObject(0);
++        final String model = firstModel == null ? "" : firstModel.optString("id", "");
++        if (model.isBlank()) {
++            throw new BackendException("Сервер не предоставил активную модель");
++        }
 +        final JSONArray messages = new JSONArray()
 +                .put(new JSONObject().put("role", "system").put("content",
 +                        "Отвечай кратко, понятно и по-русски. Дай до двух коротких предложений. "
 +                                + "Если не уверен, скажи об этом."))
 +                .put(new JSONObject().put("role", "user").put("content", question));
 +        final JSONObject body = new JSONObject().put("model", model).put("messages", messages)
-+                .put("stream", false).put("max_tokens", 64).put("temperature", 0.2);
-+        final String result = request("/chat/completions", body, COMPLETION_READ_TIMEOUT_MS)
-+                .getJSONArray("choices")
-+                .getJSONObject(0).getJSONObject("message").getString("content").trim();
-+        if (result.isEmpty()) {
-+            throw new IOException("Empty model response");
++                .put("stream", false).put("max_tokens", 128).put("temperature", 0.2)
++                .put("chat_template_kwargs", new JSONObject().put("enable_thinking", false));
++        final JSONArray choices = request("/chat/completions", body, COMPLETION_READ_TIMEOUT_MS)
++                .optJSONArray("choices");
++        final JSONObject choice = choices == null ? null : choices.optJSONObject(0);
++        final JSONObject message = choice == null ? null : choice.optJSONObject("message");
++        if (message == null) {
++            throw new BackendException("Сервер вернул неожиданный формат ответа");
++        }
++        final Object content = message.opt("content");
++        String result = content instanceof String ? ((String) content).trim() : "";
++        // Some llama.cpp templates put reasoning tags in content instead of a separate field.
++        final int reasoningEnd = result.lastIndexOf("</think>");
++        if (reasoningEnd >= 0) {
++            result = result.substring(reasoningEnd + "</think>".length()).trim();
++        }
++        if (result.contains("<think>") || result.isEmpty()) {
++            if (result.contains("<think>") || !message.optString("reasoning_content", "").isEmpty()) {
++                throw new BackendException("Модель завершила рассуждение без готового ответа");
++            }
++            throw new BackendException("Модель вернула пустой ответ");
 +        }
 +        final int length = result.codePointCount(0, result.length());
 +        return length <= 140 ? result : result.substring(0, result.offsetByCodePoints(0, 139)) + "…";
@@ -107,8 +129,13 @@ index 0000000..291c3b7
 +                    output.write(json);
 +                }
 +            }
-+            if (connection.getResponseCode() != HttpURLConnection.HTTP_OK) {
-+                throw new IOException("PocketPal rejected the request");
++            final int status = connection.getResponseCode();
++            if (status != HttpURLConnection.HTTP_OK) {
++                final String stage = body == null ? "список моделей" : "ответ модели";
++                if (status == HttpURLConnection.HTTP_UNAUTHORIZED || status == HttpURLConnection.HTTP_FORBIDDEN) {
++                    throw new BackendException("Сервер требует авторизацию (HTTP " + status + ")");
++                }
++                throw new BackendException("Сервер: HTTP " + status + " (" + stage + ")");
 +            }
 +            try (InputStream input = connection.getInputStream()) {
 +                final ByteArrayOutputStream output = new ByteArrayOutputStream();
@@ -116,19 +143,29 @@ index 0000000..291c3b7
 +                int count;
 +                while ((count = input.read(buffer)) != -1) {
 +                    if (output.size() + count > 32768) {
-+                        throw new IOException("PocketPal response too large");
++                        throw new BackendException("Ответ сервера слишком большой");
 +                    }
 +                    output.write(buffer, 0, count);
 +                }
-+                return new JSONObject(new String(output.toByteArray(), StandardCharsets.UTF_8));
++                try {
++                    return new JSONObject(new String(output.toByteArray(), StandardCharsets.UTF_8));
++                } catch (final JSONException e) {
++                    throw new BackendException("Сервер вернул ответ не в формате JSON");
++                }
 +            }
 +        } finally {
 +            connection.disconnect();
 +        }
 +    }
++
++    static final class BackendException extends IOException {
++        BackendException(final String message) {
++            super(message);
++        }
++    }
 +}
 diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
-index 5cf5ec5..ea5e50c 100644
+index 5cf5ec5..b339dfd 100644
 --- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
 +++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
 @@ -16,11 +16,19 @@
@@ -159,14 +196,12 @@ index 5cf5ec5..ea5e50c 100644
  
  import nodomain.freeyourgadget.gadgetbridge.R;
  import nodomain.freeyourgadget.gadgetbridge.deviceevents.GBDeviceEventAppInfo;
-@@ -47,6 +56,7 @@ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkMessage;
+@@ -47,4 +56,5 @@ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkMessage;
  import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkSessionEnd;
  import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.XiaomiProto;
  import nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.XiaomiSupport;
 +import nodomain.freeyourgadget.gadgetbridge.util.AndroidUtils;
  import nodomain.freeyourgadget.gadgetbridge.util.GB;
- 
- public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDataUploadService.Callback {
 @@ -63,6 +73,14 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
      public static final int CMD_RPK_LAUNCHED = 6;
      public static final int CMD_RPK_SESSION_END = 7;
@@ -196,7 +231,7 @@ index 5cf5ec5..ea5e50c 100644
              case CMD_RPK_LAUNCHED:
                  onWearAppLaunched(cmd.getRpk().getRpkDel());
                  return;
-@@ -115,6 +140,120 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+@@ -115,6 +140,124 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
          LOG.warn("Unknown rpk command {}: {}", cmd.getSubtype(), GB.hexdump(cmd.toByteArray()));
      }
  
@@ -265,15 +300,19 @@ index 5cf5ec5..ea5e50c 100644
 +                    LOG.debug("Local PocketPal request completed");
 +                } catch (final SocketTimeoutException e) {
 +                    failed = true;
-+                    answer = "PocketPal не ответил вовремя";
++                    answer = "Сервер модели не ответил вовремя";
 +                    LOG.debug("Local PocketPal request timed out");
 +                } catch (final ConnectException e) {
 +                    failed = true;
-+                    answer = "PocketPal недоступен. Проверь сервер на порту 8080";
++                    answer = "Сервер модели недоступен на порту 8080";
 +                    LOG.debug("Local PocketPal server is unreachable");
++                } catch (final FloyaPocketPal.BackendException e) {
++                    failed = true;
++                    answer = e.getMessage();
++                    LOG.debug("Local model server: {}", answer);
 +                } catch (final IOException | JSONException e) {
 +                    failed = true;
-+                    answer = "PocketPal не вернул ответ. Проверь модель и сервер";
++                    answer = "Не удалось получить ответ от сервера модели";
 +                    LOG.debug("PocketPal request failed: {}", e.getClass().getSimpleName());
 +                }
 +                final var connection = getSupport().getConnectionSpecificSupport();
@@ -317,7 +356,7 @@ index 5cf5ec5..ea5e50c 100644
      /**
       * Send a message to an app installed on the band, as observed between the official app and the band:
       * launch the app (CMD_RPK_LAUNCH), wait for CMD_RPK_LAUNCHED, send CMD_RPK_MESSAGE, end with CMD_RPK_SESSION_END.
-@@ -167,6 +306,7 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+@@ -167,6 +310,7 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
  
      @Override
      public void onDisconnect() {
