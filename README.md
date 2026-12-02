@@ -1,6 +1,6 @@
 # Floya AI
 
-Xiaomi Smart Band 9 ↔ Android. The current build is an echo diagnostic for the assistant transport. The grouped character keyboard, opt-in AI provider and local credential storage are planned features.
+Xiaomi Smart Band 9 ↔ Android assistant, with PocketPal providing answers on the phone.
 
 ## Install
 
@@ -8,9 +8,16 @@ Xiaomi Smart Band 9 ↔ Android. The current build is an echo diagnostic for the
 2. Install the APK and pair the band normally in the Floya test instance of Gadgetbridge. The APK and RPK use `com.floya.ai.band9` and share the debug signing certificate for that run. Use the two artifacts from the same run because the certificate can change between runs.
 3. Open the `.rpk` on the phone in the test instance of Gadgetbridge and install it on the connected band. If the band already has a version of Floya signed with a different certificate, replace that RPK. If Android rejects the APK with a provider conflict from another Gadgetbridge or Pebble installation, use a test phone without the conflicting provider.
 
+## Try PocketPal chat
+
+1. Load a model in PocketPal on the same Android phone. Turn on **Serve the loaded model** at port **8080**. Leave **Allow other devices on the network** off. This build expects the default local server without an API key.
+2. Launch Floya from the phone as described below if opening it manually leaves the link closed.
+3. On the band, tap a character group, then tap a letter. Use **РУ/EN** to change the keyboard and **Спросить** to send. Scroll to read the reply. Each question starts a new model conversation.
+4. Use **Проверить связь** on the band to open the existing Ping and diagnostics screen.
+
 ## Check on a Smart Band 9
 
-1. Open Floya on the band and select **Ping phone**. **Sent, waiting for reply…** records the Xiaomi send callback. **Phone replied** records receipt of `FLOYA_PONG`. If either step fails, select **Diagnose link** and record the status and numeric Xiaomi error.
+1. Open Floya on the band, select **Проверить связь** and press **Ping phone**. **Sent, waiting for reply…** records the Xiaomi send callback. **Phone replied** records receipt of `FLOYA_PONG`. If either step fails, select **Diagnose link** and record the status and numeric Xiaomi error.
 2. In the phone's Gadgetbridge log, look for the incoming RPK command and the reply sent in the open RPK session. Record the band firmware version and whether the reply reached Floya. Avoid sharing Bluetooth keys, full device addresses, or raw user payloads.
 3. To verify phone → band independently, enable the per-device intent API permission for watch app messages and send `FLOYA_PONG` via `SEND_WATCH_APP_MESSAGE` with `appId=com.floya.ai.band9` and the target `device`. [Gadgetbridge intent API](https://gadgetbridge.org/internals/automations/intents/#watch-app-messages-api)
 

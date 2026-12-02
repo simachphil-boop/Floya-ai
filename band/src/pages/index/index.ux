@@ -2,10 +2,36 @@
   <div class="page">
     <text class="title">Floya AI</text>
     <text class="status">{{linkStatus}}</text>
-    <input class="button" type="button" value="Ping phone" onclick="ping" />
-    <text class="status">{{result}}</text>
-    <input class="button" type="button" value="Diagnose link" onclick="diagnose" />
-    <text class="status">{{diagnosisStatus}}</text>
+    <div if="{{screen === 'chat'}}" class="panel">
+      <text class="preview">{{draft || 'Набери вопрос'}}</text>
+      <list class="chat-list">
+        <list-item type="row" for="{{keys}}" class="key-row">
+          <text class="key" onclick="selectKey($item)">{{$item}}</text>
+        </list-item>
+      </list>
+      <div class="key-row">
+        <text class="control" onclick="layout">{{alphabet === 'ru' ? 'EN' : 'РУ'}}</text>
+        <text class="control" onclick="space">Пробел</text>
+        <text class="control" onclick="erase">⌫</text>
+      </div>
+      <text class="key" onclick="ask">Спросить</text>
+      <text class="navigation" onclick="openDiagnostics">Проверить связь</text>
+    </div>
+    <div elif="{{screen === 'answer'}}" class="panel">
+      <list class="answer-list">
+        <list-item type="answer" for="{{answerLines}}" class="answer-row">
+          <text class="answer">{{$item}}</text>
+        </list-item>
+      </list>
+      <text class="key" onclick="openChat">К вопросу</text>
+    </div>
+    <div else class="panel">
+      <input class="button" type="button" value="Ping phone" onclick="ping" />
+      <text class="status">{{result}}</text>
+      <input class="button" type="button" value="Diagnose link" onclick="diagnose" />
+      <text class="status">{{diagnosisStatus}}</text>
+      <text class="navigation" onclick="openChat">К вопросу</text>
+    </div>
   </div>
 </template>
 
@@ -14,18 +40,41 @@ import interconnect from '@system.interconnect'
 import { PING, PONG, formatFailure, readMessage } from '../../common/protocol.mjs'
 
 const RESPONSE_TIMEOUT_MS = 10000
+const GROUPS = {
+  ru: ['АБВ', 'ГДЕ', 'ЁЖЗ', 'ИЙК', 'ЛМН', 'ОПР', 'СТУ', 'ФХЦ', 'ЧШЩ', 'ЪЫЬ', 'ЭЮЯ', '?!,', '012', '345', '678', '9.-'],
+  en: ['ABC', 'DEF', 'GHI', 'JKL', 'MNO', 'PQR', 'STU', 'VWX', 'YZ', '?!,', '012', '345', '678', '9.-']
+}
 
 export default {
   private: {
     linkStatus: 'Checking link…',
     result: '',
-    diagnosisStatus: ''
+    diagnosisStatus: '',
+    screen: 'chat',
+    draft: '',
+    alphabet: 'ru',
+    selected: '',
+    keys: GROUPS.ru,
+    answerLines: []
   },
 
   onInit() {
     this.connection = interconnect.instance()
     this.connection.onmessage = event => {
-      if (readMessage(event) === PONG) this.finishPing('Phone replied')
+      const message = readMessage(event)
+      if (message === PONG) {
+        this.finishPing('Phone replied')
+        return
+      }
+      let reply
+      try {
+        reply = JSON.parse(message)
+      } catch (error) {
+        return
+      }
+      if (!reply || reply.id !== this.questionId || typeof reply.text !== 'string'
+          || (reply.type !== 'answer' && reply.type !== 'error')) return
+      this.showAnswer(reply.text)
     }
     this.connection.onopen = () => { this.linkStatus = 'Link open' }
     this.connection.onclose = (data, code) => {
@@ -45,6 +94,7 @@ export default {
   },
 
   onDestroy() {
+    clearTimeout(this.questionTimeout)
     clearTimeout(this.timeout)
     this.pending = null
     this.connection.onmessage = null
@@ -52,6 +102,62 @@ export default {
     this.connection.onclose = null
     this.connection.onerror = null
     this.connection = null
+  },
+
+  openChat() {
+    this.screen = 'chat'
+  },
+
+  openDiagnostics() {
+    this.screen = 'diagnostics'
+  },
+
+  layout() {
+    this.alphabet = this.alphabet === 'ru' ? 'en' : 'ru'
+    this.selected = ''
+    this.keys = GROUPS[this.alphabet]
+  },
+
+  selectKey(key) {
+    if (!this.selected) {
+      this.selected = key
+      this.keys = key.split('')
+      return
+    }
+    this.draft += this.draft.length < 120 ? key.toLowerCase() : ''
+    this.selected = ''
+    this.keys = GROUPS[this.alphabet]
+  },
+
+  space() {
+    if (this.draft.length < 120) this.draft += ' '
+  },
+
+  erase() {
+    this.draft = this.draft.slice(0, -1)
+  },
+
+  ask() {
+    const question = this.draft.trim()
+    if (!question || this.questionId) return
+    const id = String(Date.now())
+    this.questionId = id
+    this.answerLines = ['Телефон готовит ответ…']
+    this.screen = 'answer'
+    this.questionTimeout = setTimeout(() => this.showAnswer('Телефон не ответил'), 50000)
+    this.connection.send({
+      data: { type: 'ask', id, text: question },
+      fail: (data, code) => {
+        if (this.questionId === id) this.showAnswer('Ошибка отправки: ' + formatFailure(data, code))
+      }
+    })
+  },
+
+  showAnswer(text) {
+    clearTimeout(this.questionTimeout)
+    this.questionId = null
+    this.answerLines = text.match(/.{1,60}(?:\s|$)|.{1,60}/g) || [text]
+    this.screen = 'answer'
   },
 
   ping() {
@@ -106,9 +212,9 @@ export default {
 .page {
   width: 192px;
   height: 490px;
-  padding: 18px;
+  padding: 6px;
   flex-direction: column;
-  justify-content: center;
+  justify-content: flex-start;
   align-items: center;
   background-color: #111827;
 }
@@ -134,4 +240,14 @@ export default {
   background-color: #2453c6;
   font-size: 17px;
 }
+.panel { width: 174px; flex-direction: column; align-items: center; }
+.preview { width: 165px; height: 55px; lines: 2; color: #ffffff; font-size: 15px; }
+.chat-list { width: 165px; height: 210px; }
+.answer-list { width: 165px; height: 300px; }
+.key-row { width: 165px; height: 46px; flex-direction: row; }
+.answer-row { width: 165px; }
+.answer { width: 165px; color: #ffffff; font-size: 16px; }
+.key { width: 165px; height: 44px; border-radius: 9px; background-color: #2453c6; color: #ffffff; text-align: center; font-size: 20px; }
+.control { width: 55px; height: 43px; color: #dbeafe; text-align: center; font-size: 14px; }
+.navigation { height: 34px; color: #dbeafe; font-size: 14px; }
 </style>
