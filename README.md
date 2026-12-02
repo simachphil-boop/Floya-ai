@@ -12,7 +12,7 @@ Xiaomi Smart Band 9 ↔ Android assistant, with PocketPal providing answers on t
 
 1. Load a model in PocketPal on the same Android phone. Turn on **Serve the loaded model** at port **8080**. Leave **Allow other devices on the network** off. This build expects the default local server without an API key.
 2. Launch Floya from the phone as described below if opening it manually leaves the link closed.
-3. On the band, tap a character group, then tap a letter. Use **РУ/EN** to change the keyboard and **Спросить** to send. Scroll to read the reply. Each question starts a new model conversation.
+3. On the band, tap a character group, then tap a letter. Use **РУ/EN** to change the keyboard and **Спросить** to send. The reply appears above **К вопросу**. Each question starts a new model conversation.
 4. Use **Проверить связь** on the band to open the existing Ping and diagnostics screen.
 
 ## Check on a Smart Band 9

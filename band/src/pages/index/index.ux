@@ -18,11 +18,7 @@
       <text class="navigation" onclick="openDiagnostics">Проверить связь</text>
     </div>
     <div elif="{{screen === 'answer'}}" class="panel">
-      <list class="answer-list">
-        <list-item type="answer" for="{{answerLines}}" class="answer-row">
-          <text class="answer">{{$item}}</text>
-        </list-item>
-      </list>
+      <text class="answer">{{answerText}}</text>
       <text class="key" onclick="openChat">К вопросу</text>
     </div>
     <div else class="panel">
@@ -55,7 +51,7 @@ export default {
     alphabet: 'ru',
     selected: '',
     keys: GROUPS.ru,
-    answerLines: []
+    answerText: ''
   },
 
   onInit() {
@@ -142,7 +138,7 @@ export default {
     if (!question || this.questionId) return
     const id = String(Date.now())
     this.questionId = id
-    this.answerLines = ['Телефон готовит ответ…']
+    this.answerText = 'Телефон готовит ответ…'
     this.screen = 'answer'
     this.questionTimeout = setTimeout(() => this.showAnswer('Телефон не ответил'), 50000)
     this.connection.send({
@@ -156,7 +152,7 @@ export default {
   showAnswer(text) {
     clearTimeout(this.questionTimeout)
     this.questionId = null
-    this.answerLines = text.match(/.{1,60}(?:\s|$)|.{1,60}/g) || [text]
+    this.answerText = text
     this.screen = 'answer'
   },
 
@@ -243,10 +239,8 @@ export default {
 .panel { width: 174px; flex-direction: column; align-items: center; }
 .preview { width: 165px; height: 55px; lines: 2; color: #ffffff; font-size: 15px; }
 .chat-list { width: 165px; height: 210px; }
-.answer-list { width: 165px; height: 300px; }
 .key-row { width: 165px; height: 46px; flex-direction: row; }
-.answer-row { width: 165px; }
-.answer { width: 165px; color: #ffffff; font-size: 16px; }
+.answer { width: 165px; height: 285px; color: #ffffff; font-size: 16px; lines: 12; }
 .key { width: 165px; height: 44px; border-radius: 9px; background-color: #2453c6; color: #ffffff; text-align: center; font-size: 20px; }
 .control { width: 55px; height: 43px; color: #dbeafe; text-align: center; font-size: 14px; }
 .navigation { height: 34px; color: #dbeafe; font-size: 14px; }
