@@ -35,9 +35,10 @@
 
 <script>
 import interconnect from '@system.interconnect'
-import { PING, PONG, formatFailure, readMessage } from '../../common/protocol.mjs'
+import { LINK_READY, PING, PONG, formatFailure, readMessage } from '../../common/protocol.mjs'
 
 const RESPONSE_TIMEOUT_MS = 10000
+const LINK_CHECK_TIMEOUT_MS = 3000
 const SYMBOLS = '?!,0123456789.-'
 const KEY_ROWS = {
   ru: ('АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ' + SYMBOLS).match(/.{1,3}/g),
@@ -56,10 +57,15 @@ export default {
     answerText: ''
   },
 
-  onInit() {
-    this.connection = interconnect.instance()
-    this.connection.onmessage = event => {
+  onShow() {
+    const connection = interconnect.instance()
+    this.connection = connection
+    connection.onmessage = event => {
       const message = readMessage(event)
+      if (message === LINK_READY) {
+        this.updateLinkStatus('Link open')
+        return
+      }
       if (message === PONG) {
         this.finishPing('Phone replied')
         return
@@ -78,27 +84,39 @@ export default {
         this.showAnswer(reply.text)
       }
     }
-    this.connection.onopen = () => { this.linkStatus = 'Link open' }
-    this.connection.onclose = (data, code) => {
-      this.linkStatus = 'Link closed: ' + formatFailure(data, code)
+    connection.onopen = () => this.updateLinkStatus('Link open')
+    connection.onclose = (data, code) => {
+      this.updateLinkStatus('Link closed: ' + formatFailure(data, code))
     }
-    this.connection.onerror = (data, code) => {
-      this.linkStatus = 'Link error: ' + formatFailure(data, code)
+    connection.onerror = (data, code) => {
+      this.updateLinkStatus('Link error: ' + formatFailure(data, code))
     }
-    this.connection.getReadyState({
-      success: data => {
-        if (this.connection) this.linkStatus = data.status === 1 ? 'Link open' : 'Link closed'
-      },
-      fail: (data, code) => {
-        if (this.connection) this.linkStatus = 'Link: ' + formatFailure(data, code)
-      }
+    this.updateLinkStatus('Checking link…')
+    const check = {}
+    this.linkCheck = check
+    const finish = status => {
+      if (this.linkCheck === check) this.updateLinkStatus(status)
+    }
+    this.linkCheckTimeout = setTimeout(() => finish('Link status unavailable'), LINK_CHECK_TIMEOUT_MS)
+    connection.getReadyState({
+      success: data => finish(data.status === 1 ? 'Link open' : 'Link closed'),
+      fail: (data, code) => finish('Link: ' + formatFailure(data, code))
     })
   },
 
+  updateLinkStatus(status) {
+    this.linkCheck = null
+    clearTimeout(this.linkCheckTimeout)
+    this.linkStatus = status
+  },
+
   onDestroy() {
+    this.linkCheck = null
+    clearTimeout(this.linkCheckTimeout)
     clearTimeout(this.questionTimeout)
     clearTimeout(this.timeout)
     this.pending = null
+    if (!this.connection) return
     this.connection.onmessage = null
     this.connection.onopen = null
     this.connection.onclose = null

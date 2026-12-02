@@ -15,6 +15,10 @@ Xiaomi Smart Band 9 ↔ Android assistant, with a local OpenAI-compatible server
 3. On the band, scroll down to a character and tap its key. Each row has up to three separate keys. The list stays at the same position while typing. Use **РУ/EN** to change the keyboard and **Спросить** to send. The reply appears above **К вопросу**. Each question starts a new model conversation.
 4. Use **Проверить связь** on the band to open the existing Ping and diagnostics screen.
 
+### Reopen Floya after leaving it on the band
+
+Floya checks the interconnect state again when its screen opens. If the Band 9 firmware reports a closed session, return to the watch face and, on the phone, open **Gadgetbridge → Smart Band 9 → App manager → Floya AI → Start**. Gadgetbridge opens Floya using the existing authenticated RPK launch. Automate's external launch remains available.
+
 ### Use Floya with the phone screen off
 
 In PocketPal settings, turn off **Auto Offload/Load** so the model stays loaded when PocketPal goes into the background. Keep **Serve the loaded model** on, with network access for other devices off. Lock the phone with the power button and send a short question from the band.

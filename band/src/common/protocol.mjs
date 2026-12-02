@@ -1,5 +1,6 @@
 export const PING = { type: 'ping', text: 'FLOYA_PING' }
 export const PONG = 'FLOYA_PONG'
+export const LINK_READY = 'FLOYA_LINK_READY'
 
 export function formatFailure(data, code) {
   const details = data && typeof data === 'object' ? data : {}
