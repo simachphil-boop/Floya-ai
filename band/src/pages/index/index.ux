@@ -5,8 +5,10 @@
     <div if="{{screen === 'chat'}}" class="panel">
       <text class="preview">{{draft || 'Набери вопрос'}}</text>
       <list class="chat-list">
-        <list-item type="row" for="{{keys}}" class="key-row">
-          <text class="key" onclick="selectKey($item)">{{$item}}</text>
+        <list-item type="row" for="{{keyRows}}" class="key-row">
+          <text class="key letter" onclick="selectKey($item[0])">{{$item[0]}}</text>
+          <text if="{{$item[1]}}" class="key letter" onclick="selectKey($item[1])">{{$item[1]}}</text>
+          <text if="{{$item[2]}}" class="key letter" onclick="selectKey($item[2])">{{$item[2]}}</text>
         </list-item>
       </list>
       <div class="key-row">
@@ -37,9 +39,9 @@ import { PING, PONG, formatFailure, readMessage } from '../../common/protocol.mj
 
 const RESPONSE_TIMEOUT_MS = 10000
 const SYMBOLS = '?!,0123456789.-'
-const KEYS = {
-  ru: ('АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ' + SYMBOLS).split(''),
-  en: ('ABCDEFGHIJKLMNOPQRSTUVWXYZ' + SYMBOLS).split('')
+const KEY_ROWS = {
+  ru: ('АБВГДЕЁЖЗИЙКЛМНОПРСТУФХЦЧШЩЪЫЬЭЮЯ' + SYMBOLS).match(/.{1,3}/g),
+  en: ('ABCDEFGHIJKLMNOPQRSTUVWXYZ' + SYMBOLS).match(/.{1,3}/g)
 }
 
 export default {
@@ -50,7 +52,7 @@ export default {
     screen: 'chat',
     draft: '',
     alphabet: 'ru',
-    keys: KEYS.ru,
+    keyRows: KEY_ROWS.ru,
     answerText: ''
   },
 
@@ -114,7 +116,7 @@ export default {
 
   layout() {
     this.alphabet = this.alphabet === 'ru' ? 'en' : 'ru'
-    this.keys = KEYS[this.alphabet]
+    this.keyRows = KEY_ROWS[this.alphabet]
   },
 
   selectKey(key) {
@@ -249,6 +251,7 @@ export default {
 .key-row { width: 165px; height: 46px; flex-direction: row; }
 .answer { width: 165px; height: 285px; color: #ffffff; font-size: 16px; lines: 12; }
 .key { width: 165px; height: 44px; border-radius: 9px; background-color: #2453c6; color: #ffffff; text-align: center; font-size: 20px; }
+.letter { width: 51px; margin-right: 4px; }
 .control { width: 55px; height: 43px; color: #dbeafe; text-align: center; font-size: 14px; }
 .navigation { height: 34px; color: #dbeafe; font-size: 14px; }
 </style>

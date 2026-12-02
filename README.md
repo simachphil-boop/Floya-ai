@@ -12,7 +12,7 @@ Xiaomi Smart Band 9 ↔ Android assistant, with a local OpenAI-compatible server
 
 1. Load a model on the same Android phone using PocketPal or ServLlama. Start only one server at a time on `http://127.0.0.1:8080/v1`. In PocketPal use **Serve the loaded model**. In ServLlama use **Server**, select the installed model, and select **Localhost**. Floya's local client expects the server on this phone with LAN access off and the optional API key empty.
 2. Launch Floya from the phone as described below if opening it manually leaves the link closed.
-3. On the band, scroll down to a character and tap it. The list stays at the same position while typing. Use **РУ/EN** to change the keyboard and **Спросить** to send. The reply appears above **К вопросу**. Each question starts a new model conversation.
+3. On the band, scroll down to a character and tap its key. Each row has up to three separate keys. The list stays at the same position while typing. Use **РУ/EN** to change the keyboard and **Спросить** to send. The reply appears above **К вопросу**. Each question starts a new model conversation.
 4. Use **Проверить связь** on the band to open the existing Ping and diagnostics screen.
 
 ### Use Floya with the phone screen off
