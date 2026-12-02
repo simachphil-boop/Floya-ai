@@ -346,7 +346,7 @@ diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/d
 index 3765fcd..041876a 100644
 --- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/discovery/DiscoveryActivityV2.java
 +++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/discovery/DiscoveryActivityV2.java
-@@ -329,11 +329,19 @@ public class DiscoveryActivityV2 extends AbstractGBActivity implements AdapterVi
+@@ -329,11 +329,20 @@ public class DiscoveryActivityV2 extends AbstractGBActivity implements AdapterVi
  
          refreshDeviceList(false);
  
@@ -359,7 +359,8 @@ index 3765fcd..041876a 100644
              for (final BluetoothDevice device : pairedDevices) {
 +                final var uuids = device.getUuids();
 +                final GBDeviceCandidate candidate = new GBDeviceCandidate(device, (short) -1, uuids, null);
-+                if (DeviceHelper.getInstance().resolveDeviceType(candidate) == DeviceType.MIBAND9) {
++                candidate.refreshNameIfUnknown();
++                if (DeviceType.MIBAND9.getDeviceCoordinator().supports(candidate)) {
 +                    LOG.debug("Offering bonded Smart Band 9 from Android Bluetooth");
 +                    deviceFoundProcessor.scheduleProcessing(new GBScanEvent(device, (short) -1, uuids, null, null));
 +                    continue;
