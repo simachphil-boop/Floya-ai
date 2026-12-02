@@ -45,10 +45,10 @@ index 160485c..d6b4c26 100644
      <uses-permission android:name="nodomain.freeyourgadget.internethelper.INTERNET"/>
 diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/FloyaPocketPal.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/FloyaPocketPal.java
 new file mode 100644
-index 0000000..2de67ac
+index 0000000..291c3b7
 --- /dev/null
 +++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/FloyaPocketPal.java
-@@ -0,0 +1,73 @@
+@@ -0,0 +1,78 @@
 +package nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.services;
 +
 +import org.json.JSONArray;
@@ -65,11 +65,14 @@ index 0000000..2de67ac
 +
 +final class FloyaPocketPal {
 +    private static final String API = "http://127.0.0.1:8080/v1";
++    private static final int MODEL_READ_TIMEOUT_MS = 3_000;
++    private static final int COMPLETION_READ_TIMEOUT_MS = 35_000;
 +
 +    private FloyaPocketPal() {}
 +
 +    static String answer(final String question) throws IOException, JSONException {
-+        final String model = request("/models", null).getJSONArray("data").getJSONObject(0).getString("id");
++        final String model = request("/models", null, MODEL_READ_TIMEOUT_MS)
++                .getJSONArray("data").getJSONObject(0).getString("id");
 +        final JSONArray messages = new JSONArray()
 +                .put(new JSONObject().put("role", "system").put("content",
 +                        "Отвечай кратко, понятно и по-русски. Дай до двух коротких предложений. "
@@ -77,7 +80,8 @@ index 0000000..2de67ac
 +                .put(new JSONObject().put("role", "user").put("content", question));
 +        final JSONObject body = new JSONObject().put("model", model).put("messages", messages)
 +                .put("stream", false).put("max_tokens", 64).put("temperature", 0.2);
-+        final String result = request("/chat/completions", body).getJSONArray("choices")
++        final String result = request("/chat/completions", body, COMPLETION_READ_TIMEOUT_MS)
++                .getJSONArray("choices")
 +                .getJSONObject(0).getJSONObject("message").getString("content").trim();
 +        if (result.isEmpty()) {
 +            throw new IOException("Empty model response");
@@ -86,12 +90,13 @@ index 0000000..2de67ac
 +        return length <= 140 ? result : result.substring(0, result.offsetByCodePoints(0, 139)) + "…";
 +    }
 +
-+    private static JSONObject request(final String path, final JSONObject body) throws IOException, JSONException {
++    private static JSONObject request(final String path, final JSONObject body, final int readTimeoutMs)
++            throws IOException, JSONException {
 +        final HttpURLConnection connection = (HttpURLConnection) new URL(API + path).openConnection(Proxy.NO_PROXY);
 +        try {
 +            connection.setInstanceFollowRedirects(false);
 +            connection.setConnectTimeout(2500);
-+            connection.setReadTimeout(35000);
++            connection.setReadTimeout(readTimeoutMs);
 +            if (body != null) {
 +                final byte[] json = body.toString().getBytes(StandardCharsets.UTF_8);
 +                connection.setRequestMethod("POST");
@@ -123,11 +128,15 @@ index 0000000..2de67ac
 +    }
 +}
 diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
-index 5cf5ec5..b5fcd5c 100644
+index 5cf5ec5..ea5e50c 100644
 --- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
 +++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
-@@ -18,9 +18,12 @@ package nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.services;
+@@ -16,11 +16,19 @@
+     along with this program.  If not, see <https://www.gnu.org/licenses/>. */
+ package nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.services;
  
++import android.os.PowerManager;
++
  import com.google.protobuf.ByteString;
  
 +import org.json.JSONException;
@@ -135,11 +144,14 @@ index 5cf5ec5..b5fcd5c 100644
  import org.slf4j.Logger;
  import org.slf4j.LoggerFactory;
  
++import java.io.IOException;
++import java.net.ConnectException;
++import java.net.SocketTimeoutException;
 +import java.nio.charset.StandardCharsets;
  import java.util.ArrayDeque;
  import java.util.ArrayList;
  import java.util.Collection;
-@@ -32,6 +35,7 @@ import java.util.Map;
+@@ -32,6 +40,7 @@ import java.util.Map;
  import java.util.Queue;
  import java.util.Set;
  import java.util.UUID;
@@ -147,7 +159,15 @@ index 5cf5ec5..b5fcd5c 100644
  
  import nodomain.freeyourgadget.gadgetbridge.R;
  import nodomain.freeyourgadget.gadgetbridge.deviceevents.GBDeviceEventAppInfo;
-@@ -63,6 +67,13 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+@@ -47,6 +56,7 @@ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkMessage;
+ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkSessionEnd;
+ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.XiaomiProto;
+ import nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.XiaomiSupport;
++import nodomain.freeyourgadget.gadgetbridge.util.AndroidUtils;
+ import nodomain.freeyourgadget.gadgetbridge.util.GB;
+ 
+ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDataUploadService.Callback {
+@@ -63,6 +73,14 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
      public static final int CMD_RPK_LAUNCHED = 6;
      public static final int CMD_RPK_SESSION_END = 7;
      public static final int CMD_RPK_MESSAGE = 8;
@@ -155,13 +175,14 @@ index 5cf5ec5..b5fcd5c 100644
 +
 +    private static final String FLOYA_APP_ID = "com.floya.ai.band9";
 +    private static final int MAX_FLOYA_PAYLOAD_BYTES = 1024;
++    private static final long FLOYA_REQUEST_WAKE_LOCK_MS = 50_000L;
 +
 +    private final AtomicBoolean floyaGenerating = new AtomicBoolean();
 +    private volatile long floyaConnectionGeneration;
  
      // Messages waiting for CMD_RPK_LAUNCHED, by rpk id, oldest first
      private final Map<String, Queue<byte[]>> pendingMessages = new HashMap<>();
-@@ -83,6 +94,13 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+@@ -83,6 +101,13 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
      @Override
      public void handleCommand(final XiaomiProto.Command cmd) {
          switch (cmd.getSubtype()) {
@@ -175,7 +196,7 @@ index 5cf5ec5..b5fcd5c 100644
              case CMD_RPK_LAUNCHED:
                  onWearAppLaunched(cmd.getRpk().getRpkDel());
                  return;
-@@ -115,6 +133,90 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+@@ -115,6 +140,120 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
          LOG.warn("Unknown rpk command {}: {}", cmd.getSubtype(), GB.hexdump(cmd.toByteArray()));
      }
  
@@ -220,20 +241,39 @@ index 5cf5ec5..b5fcd5c 100644
 +
 +    private void answerFloyaQuestion(final RpkInfoList app, final String id, final String question) throws JSONException {
 +        if (!floyaGenerating.compareAndSet(false, true)) {
-+            sendFloyaResult(app, id, "Телефон ещё готовит предыдущий ответ", true);
++            sendFloyaResponse(app, id, "error", "Телефон ещё готовит предыдущий ответ");
 +            return;
++        }
++
++        try {
++            sendFloyaResponse(app, id, "received", null);
++        } catch (final JSONException | RuntimeException e) {
++            floyaGenerating.set(false);
++            throw e;
 +        }
 +
 +        final long generation = floyaConnectionGeneration;
 +        android.os.AsyncTask.THREAD_POOL_EXECUTOR.execute(() -> {
++            final PowerManager.WakeLock wakeLock = AndroidUtils.acquirePartialWakeLock(
++                    getSupport().getContext(), "FloyaPocketPal", FLOYA_REQUEST_WAKE_LOCK_MS);
 +            try {
++                LOG.debug("Starting local PocketPal request");
 +                String answer;
 +                boolean failed = false;
 +                try {
 +                    answer = FloyaPocketPal.answer(question);
-+                } catch (final java.io.IOException | JSONException e) {
++                    LOG.debug("Local PocketPal request completed");
++                } catch (final SocketTimeoutException e) {
 +                    failed = true;
-+                    answer = "Проверь, что PocketPal показывает Serving на порту 8080";
++                    answer = "PocketPal не ответил вовремя";
++                    LOG.debug("Local PocketPal request timed out");
++                } catch (final ConnectException e) {
++                    failed = true;
++                    answer = "PocketPal недоступен. Проверь сервер на порту 8080";
++                    LOG.debug("Local PocketPal server is unreachable");
++                } catch (final IOException | JSONException e) {
++                    failed = true;
++                    answer = "PocketPal не вернул ответ. Проверь модель и сервер";
 +                    LOG.debug("PocketPal request failed: {}", e.getClass().getSimpleName());
 +                }
 +                final var connection = getSupport().getConnectionSpecificSupport();
@@ -243,30 +283,41 @@ index 5cf5ec5..b5fcd5c 100644
 +                    connection.runOnQueue("Floya answer", () -> {
 +                        if (generation == floyaConnectionGeneration) {
 +                            try {
-+                                sendFloyaResult(app, id, result, error);
++                                sendFloyaResponse(app, id, error ? "error" : "answer", result);
 +                            } catch (final JSONException e) {
 +                                LOG.warn("Could not encode Floya answer", e);
 +                            }
 +                        }
 +                    });
++                } else {
++                    LOG.debug("Discarding PocketPal reply after disconnection");
 +                }
 +            } finally {
-+                floyaGenerating.set(false);
++                try {
++                    if (wakeLock != null && wakeLock.isHeld()) {
++                        wakeLock.release();
++                    }
++                } finally {
++                    floyaGenerating.set(false);
++                }
 +            }
 +        });
 +    }
 +
-+    private void sendFloyaResult(final RpkInfoList app, final String id, final String text, final boolean error) throws JSONException {
-+        final String result = new JSONObject().put("type", error ? "error" : "answer")
-+                .put("id", id).put("text", text).toString();
-+        getSupport().sendCommand("Floya answer", buildMessageCommand(rpkRef(FLOYA_APP_ID, app.getSha()),
-+                result.getBytes(StandardCharsets.UTF_8)));
++    private void sendFloyaResponse(final RpkInfoList app, final String id, final String type, final String text)
++            throws JSONException {
++        final JSONObject response = new JSONObject().put("type", type).put("id", id);
++        if (text != null) {
++            response.put("text", text);
++        }
++        getSupport().sendCommand("Floya " + type, buildMessageCommand(rpkRef(FLOYA_APP_ID, app.getSha()),
++                response.toString().getBytes(StandardCharsets.UTF_8)));
 +    }
 +
      /**
       * Send a message to an app installed on the band, as observed between the official app and the band:
       * launch the app (CMD_RPK_LAUNCH), wait for CMD_RPK_LAUNCHED, send CMD_RPK_MESSAGE, end with CMD_RPK_SESSION_END.
-@@ -167,6 +269,7 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+@@ -167,6 +306,7 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
  
      @Override
      public void onDisconnect() {

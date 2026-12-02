@@ -68,9 +68,13 @@ export default {
       } catch (error) {
         return
       }
-      if (!reply || reply.id !== this.questionId || typeof reply.text !== 'string'
-          || (reply.type !== 'answer' && reply.type !== 'error')) return
-      this.showAnswer(reply.text)
+      if (!this.questionId || !reply || reply.id !== this.questionId) return
+      if (reply.type === 'received') {
+        this.phoneReceivedQuestion = true
+        this.answerText = 'Телефон получил вопрос. Ждём PocketPal…'
+      } else if ((reply.type === 'answer' || reply.type === 'error') && typeof reply.text === 'string') {
+        this.showAnswer(reply.text)
+      }
     }
     this.connection.onopen = () => { this.linkStatus = 'Link open' }
     this.connection.onclose = (data, code) => {
@@ -138,9 +142,12 @@ export default {
     if (!question || this.questionId) return
     const id = String(Date.now())
     this.questionId = id
-    this.answerText = 'Телефон готовит ответ…'
+    this.phoneReceivedQuestion = false
+    this.answerText = 'Отправляем вопрос…'
     this.screen = 'answer'
-    this.questionTimeout = setTimeout(() => this.showAnswer('Телефон не ответил'), 50000)
+    this.questionTimeout = setTimeout(() => {
+      this.showAnswer(this.phoneReceivedQuestion ? 'PocketPal не ответил вовремя' : 'Телефон не подтвердил получение вопроса')
+    }, 50000)
     this.connection.send({
       data: { type: 'ask', id, text: question },
       fail: (data, code) => {

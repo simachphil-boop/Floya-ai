@@ -15,6 +15,14 @@ Xiaomi Smart Band 9 ↔ Android assistant, with PocketPal providing answers on t
 3. On the band, tap a character group, then tap a letter. Use **РУ/EN** to change the keyboard and **Спросить** to send. The reply appears above **К вопросу**. Each question starts a new model conversation.
 4. Use **Проверить связь** on the band to open the existing Ping and diagnostics screen.
 
+### Use Floya with the phone screen off
+
+In PocketPal settings, turn off **Auto Offload/Load** so the model stays loaded when PocketPal goes into the background. Keep **Serve the loaded model** on, with network access for other devices off. Lock the phone with the power button and send a short question from the band.
+
+If PocketPal stops serving in the background on Huawei, open Android **Settings → App launch → PocketPal → Manage manually** and enable **Run in background**. Menu names vary by Android version. [Huawei background app guide](https://consumer.huawei.com/nz/support/content/en-us00428704/)
+
+**Телефон получил вопрос** means Gadgetbridge received the request and is waiting for PocketPal. If the band never shows this message, check the Floya link with **Ping phone**. If PocketPal becomes unreachable, open it again, load the model, and verify **Serving** before repeating the test.
+
 ## Check on a Smart Band 9
 
 1. Open Floya on the band, select **Проверить связь** and press **Ping phone**. **Sent, waiting for reply…** records the Xiaomi send callback. **Phone replied** records receipt of `FLOYA_PONG`. If either step fails, select **Diagnose link** and record the status and numeric Xiaomi error.
