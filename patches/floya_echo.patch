@@ -43,6 +43,46 @@ index 160485c..d6b4c26 100644
  
      <!-- Internet Helper -->
      <uses-permission android:name="nodomain.freeyourgadget.internethelper.INTERNET"/>
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/discovery/DiscoveryActivityV2.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/discovery/DiscoveryActivityV2.java
+index 3765fcd..672bd5b 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/discovery/DiscoveryActivityV2.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/discovery/DiscoveryActivityV2.java
+@@ -329,11 +329,20 @@ public class DiscoveryActivityV2 extends AbstractGBActivity implements AdapterVi
+ 
+         refreshDeviceList(false);
+ 
+-        // Pre-add currently connected devices, as those will not trigger discovery events
+-        // Paired devices that are not connected do not need to be added, as those will be discovered
++        // Connected devices do not trigger discovery events. Also include a bonded
++        // Smart Band 9, which may not advertise after reinstalling Gadgetbridge.
+         try {
+             final Set<BluetoothDevice> pairedDevices = BluetoothAdapter.getDefaultAdapter().getBondedDevices();
+             for (final BluetoothDevice device : pairedDevices) {
++                final var uuids = device.getUuids();
++                final GBDeviceCandidate candidate = new GBDeviceCandidate(device, (short) -1, uuids, null);
++                candidate.refreshNameIfUnknown();
++                if (DeviceType.MIBAND9.getDeviceCoordinator().supports(candidate)) {
++                    LOG.debug("Offering bonded Smart Band 9 from Android Bluetooth");
++                    deviceFoundProcessor.scheduleProcessing(new GBScanEvent(device, (short) -1, uuids, null, null));
++                    continue;
++                }
++
+                 try {
+                     @SuppressWarnings("JavaReflectionMemberAccess") final Method isConnectedMethod = device.getClass().getMethod("isConnected");
+                     final Boolean isConnected = (Boolean) isConnectedMethod.invoke(device);
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/XiaomiSupport.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/XiaomiSupport.java
+index 00438eb..06ab03e 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/XiaomiSupport.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/XiaomiSupport.java
+@@ -384,7 +384,7 @@ public class XiaomiSupport extends AbstractBluetoothDeviceSupport {
+ 
+     @Override
+     public void onAppStart(final UUID uuid, boolean start) {
+-        if (start) {
++        if (start && !rpkService.startFloyaApp(uuid)) {
+             watchfaceService.setWatchface(uuid);
+         }
+     }
 diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/FloyaPocketPal.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/FloyaPocketPal.java
 new file mode 100644
 index 0000000..19e9691
@@ -165,7 +205,7 @@ index 0000000..19e9691
 +    }
 +}
 diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
-index 5cf5ec5..a1255fc 100644
+index 5cf5ec5..aeecb4d 100644
 --- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
 +++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
 @@ -16,11 +16,19 @@
@@ -196,19 +236,22 @@ index 5cf5ec5..a1255fc 100644
  
  import nodomain.freeyourgadget.gadgetbridge.R;
  import nodomain.freeyourgadget.gadgetbridge.deviceevents.GBDeviceEventAppInfo;
-@@ -47,4 +56,5 @@ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkMessage;
+@@ -47,6 +56,7 @@ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkMessage;
  import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkSessionEnd;
  import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.XiaomiProto;
  import nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.XiaomiSupport;
 +import nodomain.freeyourgadget.gadgetbridge.util.AndroidUtils;
  import nodomain.freeyourgadget.gadgetbridge.util.GB;
-@@ -63,6 +73,14 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+ 
+ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDataUploadService.Callback {
+@@ -63,6 +73,15 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
      public static final int CMD_RPK_LAUNCHED = 6;
      public static final int CMD_RPK_SESSION_END = 7;
      public static final int CMD_RPK_MESSAGE = 8;
 +    static final int CMD_RPK_MESSAGE_FROM_WEAR_APP = 9;
 +
 +    private static final String FLOYA_APP_ID = "com.floya.ai.band9";
++    private static final byte[] FLOYA_LAUNCH_PAYLOAD = "FLOYA_LINK_READY".getBytes(StandardCharsets.UTF_8);
 +    private static final int MAX_FLOYA_PAYLOAD_BYTES = 1024;
 +    private static final long FLOYA_REQUEST_WAKE_LOCK_MS = 50_000L;
 +
@@ -217,7 +260,7 @@ index 5cf5ec5..a1255fc 100644
  
      // Messages waiting for CMD_RPK_LAUNCHED, by rpk id, oldest first
      private final Map<String, Queue<byte[]>> pendingMessages = new HashMap<>();
-@@ -83,6 +101,13 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+@@ -83,6 +102,13 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
      @Override
      public void handleCommand(final XiaomiProto.Command cmd) {
          switch (cmd.getSubtype()) {
@@ -231,7 +274,7 @@ index 5cf5ec5..a1255fc 100644
              case CMD_RPK_LAUNCHED:
                  onWearAppLaunched(cmd.getRpk().getRpkDel());
                  return;
-@@ -115,6 +140,124 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+@@ -115,6 +141,124 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
          LOG.warn("Unknown rpk command {}: {}", cmd.getSubtype(), GB.hexdump(cmd.toByteArray()));
      }
  
@@ -356,14 +399,14 @@ index 5cf5ec5..a1255fc 100644
      /**
       * Send a message to an app installed on the band, as observed between the official app and the band:
       * launch the app (CMD_RPK_LAUNCH), wait for CMD_RPK_LAUNCHED, send CMD_RPK_MESSAGE, end with CMD_RPK_SESSION_END.
-@@ -134,6 +277,16 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+@@ -134,6 +278,16 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
          launchWearApp(appId);
      }
  
 +    public boolean startFloyaApp(final UUID uuid) {
 +        for (final GBDeviceApp app : apps) {
 +            if (FLOYA_APP_ID.equals(app.getCreator()) && app.getUUID().equals(uuid)) {
-+                sendWearAppMessage(FLOYA_APP_ID, "FLOYA_LINK_READY".getBytes(StandardCharsets.UTF_8));
++                sendWearAppMessage(FLOYA_APP_ID, FLOYA_LAUNCH_PAYLOAD);
 +                return true;
 +            }
 +        }
@@ -373,7 +416,17 @@ index 5cf5ec5..a1255fc 100644
      private void launchWearApp(final String appId) {
          LOG.debug("Launching {}", appId);
          // The official app sends the package of the app on the band as launch target; the band also accepts the rpk id
-@@ -167,6 +320,7 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+@@ -162,11 +316,16 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+         for (final byte[] payload : payloads) {
+             getSupport().sendCommand("wear app message " + app.getId(), buildMessageCommand(ref, payload));
+         }
+-        getSupport().sendCommand("wear app session end " + app.getId(), buildSessionEndCommand(ref));
++        // Only the explicit in-app Floya launch keeps the companion session available.
++        // External messages carry different byte arrays even if their text is identical.
++        if (!payloads.contains(FLOYA_LAUNCH_PAYLOAD)) {
++            getSupport().sendCommand("wear app session end " + app.getId(), buildSessionEndCommand(ref));
++        }
+     }
  
      @Override
      public void onDisconnect() {
@@ -382,7 +435,7 @@ index 5cf5ec5..a1255fc 100644
          pendingMessages.clear();
          awaitingList.clear();
 diff --git a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkMessageFlowTest.java b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkMessageFlowTest.java
-index 6e0cb0e..833b29b 100644
+index 6e0cb0e..aaf30f8 100644
 --- a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkMessageFlowTest.java
 +++ b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkMessageFlowTest.java
 @@ -13,10 +13,12 @@ import org.robolectric.annotation.Config;
@@ -408,7 +461,7 @@ index 6e0cb0e..833b29b 100644
      private static final ByteString SHA = ByteString.copyFrom(new byte[20]);
      private static final byte[] PAYLOAD = "{\"value\":1}".getBytes(StandardCharsets.UTF_8);
  
-@@ -90,6 +95,69 @@ public class XiaomiRpkMessageFlowTest {
+@@ -90,6 +95,68 @@ public class XiaomiRpkMessageFlowTest {
          Assert.assertTrue(sentCommands().isEmpty());
      }
  
@@ -422,10 +475,9 @@ index 6e0cb0e..833b29b 100644
 +
 +        service.handleCommand(launched(FLOYA_APP_ID));
 +        final List<XiaomiProto.Command> sent = sentCommands();
-+        Assert.assertEquals(3, sent.size());
++        Assert.assertEquals(2, sent.size());
 +        Assert.assertEquals(XiaomiRpkService.CMD_RPK_MESSAGE, sent.get(1).getSubtype());
 +        Assert.assertEquals("FLOYA_LINK_READY", sent.get(1).getRpk().getRpkMessage().getPayload().toStringUtf8());
-+        Assert.assertEquals(XiaomiRpkService.CMD_RPK_SESSION_END, sent.get(2).getSubtype());
 +    }
 +
 +    @Test
@@ -478,43 +530,3 @@ index 6e0cb0e..833b29b 100644
      private List<XiaomiProto.Command> sentCommands() {
          final ArgumentCaptor<XiaomiProto.Command> captor = ArgumentCaptor.forClass(XiaomiProto.Command.class);
          Mockito.verify(support, Mockito.atLeast(0)).sendCommand(Mockito.anyString(), captor.capture());
-diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/discovery/DiscoveryActivityV2.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/discovery/DiscoveryActivityV2.java
-index 3765fcd..041876a 100644
---- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/discovery/DiscoveryActivityV2.java
-+++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/discovery/DiscoveryActivityV2.java
-@@ -329,11 +329,20 @@ public class DiscoveryActivityV2 extends AbstractGBActivity implements AdapterVi
- 
-         refreshDeviceList(false);
- 
--        // Pre-add currently connected devices, as those will not trigger discovery events
--        // Paired devices that are not connected do not need to be added, as those will be discovered
-+        // Connected devices do not trigger discovery events. Also include a bonded
-+        // Smart Band 9, which may not advertise after reinstalling Gadgetbridge.
-         try {
-             final Set<BluetoothDevice> pairedDevices = BluetoothAdapter.getDefaultAdapter().getBondedDevices();
-             for (final BluetoothDevice device : pairedDevices) {
-+                final var uuids = device.getUuids();
-+                final GBDeviceCandidate candidate = new GBDeviceCandidate(device, (short) -1, uuids, null);
-+                candidate.refreshNameIfUnknown();
-+                if (DeviceType.MIBAND9.getDeviceCoordinator().supports(candidate)) {
-+                    LOG.debug("Offering bonded Smart Band 9 from Android Bluetooth");
-+                    deviceFoundProcessor.scheduleProcessing(new GBScanEvent(device, (short) -1, uuids, null, null));
-+                    continue;
-+                }
-+
-                 try {
-                     @SuppressWarnings("JavaReflectionMemberAccess") final Method isConnectedMethod = device.getClass().getMethod("isConnected");
-                     final Boolean isConnected = (Boolean) isConnectedMethod.invoke(device);
-diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/XiaomiSupport.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/XiaomiSupport.java
-index 00438eb..06ab03e 100644
---- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/XiaomiSupport.java
-+++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/XiaomiSupport.java
-@@ -384,7 +384,7 @@ public class XiaomiSupport extends AbstractBluetoothDeviceSupport {
- 
-     @Override
-     public void onAppStart(final UUID uuid, boolean start) {
--        if (start) {
-+        if (start && !rpkService.startFloyaApp(uuid)) {
-             watchfaceService.setWatchface(uuid);
-         }
-     }
