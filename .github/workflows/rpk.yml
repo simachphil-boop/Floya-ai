@@ -1,0 +1,135 @@
+name: Build Floya AI RPK
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - '.github/workflows/rpk.yml'
+permissions:
+  contents: read
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+      - name: Prepare Floya AI 0.4 sources
+        run: |
+          mkdir -p watch/src/pages/index watch/src/common
+          cd watch
+          cat > package.json <<'EOF'
+          {"name":"floya-ai-band","version":"0.4.0","scripts":{"build":"aiot build"},"devDependencies":{"aiot-toolkit":"2.0.5"}}
+          EOF
+          cat > src/manifest.json <<'EOF'
+          {"package":"com.floya.ai.band9","name":"Floya AI","versionName":"0.4.0","versionCode":4,"icon":"/common/logo.png","features":[{"name":"system.interconnect"},{"name":"system.storage"}],"config":{"designWidth":"device-width","logLevel":"log"},"router":{"entry":"pages/index","pages":{"pages/index":{"component":"index"}}},"display":{"backgroundColor":"#000000"},"deviceTypeList":["watch"],"minAPILevel":1}
+          EOF
+          cat > src/app.ux <<'EOF'
+          <script>
+          export default {}
+          </script>
+          EOF
+          python3 - <<'PY'
+          import struct,zlib
+          def chunk(t,d):
+              return struct.pack('>I',len(d))+t+d+struct.pack('>I',zlib.crc32(t+d)&0xffffffff)
+          rows=[]
+          for y in range(120):
+              row=bytearray([0])
+              for x in range(120):
+                  row.extend((117,223,186,255) if (30<x<90 and (25<y<42 or 53<y<69)) or (30<x<46 and 30<y<95) else (20,36,32,255))
+              rows.append(bytes(row))
+          open('src/common/logo.png','wb').write(b'\x89PNG\r\n\x1a\n'+chunk(b'IHDR',struct.pack('>IIBBBBB',120,120,8,6,0,0,0))+chunk(b'IDAT',zlib.compress(b''.join(rows)))+chunk(b'IEND',b''))
+          PY
+          cat > src/pages/index/index.ux <<'EOF'
+          <template>
+          <div class="root">
+          <text class="heading">Floya AI · 0.4</text>
+          <text class="status">{{status}}</text>
+          <text class="answer">{{answer}}</text>
+          <div class="key" onclick="restart"><text>Переподключить</text></div>
+          <div class="key" onclick="restart"><text>Проверить связь</text></div>
+          <text class="hint">Автосвязь при входе</text>
+          </div>
+          </template>
+          <script>
+          import interconnect from '@system.interconnect'
+          let conn = null
+          let timer = null
+          let active = false
+          let epoch = 0
+          let attempt = 0
+          let received = false
+          function show(v){try{return typeof v==='string'?v:(JSON.stringify(v)||String(v))}catch(e){return String(v)}}
+          function stopTimer(){if(timer!==null){clearTimeout(timer);timer=null}}
+          function alive(token){return active && token===epoch}
+          function errorText(e,c){return 'Код: '+show(c===undefined&&e?e.code:c)+' / '+show(e)}
+          export default {
+           data:{status:'Подключение',answer:'Ожидание телефона'},
+           onInit(){},
+           onShow(){this.restart()},
+           onHide(){this.suspend()},
+           onDestroy(){this.suspend()},
+           suspend(){active=false;epoch++;stopTimer()},
+           restart(){
+            this.suspend();active=true;attempt=0;received=false;
+            this.status='Подключение';this.answer='Ожидание телефона';
+            this.bindLink(epoch)
+           },
+           bindLink(token){
+            if(!alive(token))return;
+            let vm=this;
+            try{
+             conn=interconnect.instance();
+             conn.onmessage=function(e){
+              if(!alive(token))return;
+              let msg=show(e&&e.data!==undefined?e.data:e);
+              vm.answer=msg;
+              if(msg.indexOf('FLOYA_PONG')>=0){received=true;stopTimer();vm.status='Связь подтверждена'}
+              else{vm.status='Получено с телефона'}
+             };
+             conn.onopen=function(){if(alive(token)&&!received){vm.status='Канал открыт';vm.schedule(token,250)}};
+             conn.onclose=function(e){if(alive(token)){received=false;attempt=0;vm.status='Канал закрыт';vm.answer=show(e);vm.schedule(token,2000)}};
+             conn.onerror=function(e){if(alive(token)&&!received){vm.status='Ошибка канала';vm.answer=show(e);if(timer===null)vm.schedule(token,2000)}};
+             this.schedule(token,800);
+            }catch(e){this.status='Ошибка API';this.answer=show(e);this.schedule(token,3000)}
+           },
+           schedule(token,delay){
+            stopTimer();if(!alive(token)||received)return;
+            let vm=this;
+            timer=setTimeout(function(){timer=null;if(alive(token)&&!received)vm.probe(token)},delay)
+           },
+           probe(token){
+            if(!alive(token)||received)return;
+            if(attempt>=5){this.status='Нет ответа телефона';return}
+            attempt++;
+            let vm=this;
+            this.status='Проверка '+attempt+'/5';
+            this.schedule(token,Math.min(15000,attempt*3000));
+            try{
+             if(!conn||typeof conn.send!=='function'){this.bindLink(token);return}
+             conn.send({data:{type:'ping',text:'FLOYA_PING'},success:function(){if(alive(token)&&!received)vm.status='Ожидание ответа'},fail:function(e,c){if(alive(token)&&!received){vm.status='Повтор подключения';vm.answer=errorText(e,c)}}});
+            }catch(e){this.status='Повтор подключения';this.answer=show(e)}
+           }
+          }
+          </script>
+          <style>
+          .root{width:192px;height:490px;background-color:#000000;flex-direction:column;align-items:center;padding-top:25px;}
+          .heading{width:160px;height:38px;font-size:19px;color:#75dfba;text-align:center;}
+          .status{width:160px;height:55px;font-size:16px;color:#ffffff;text-align:center;}
+          .answer{width:160px;height:110px;font-size:14px;color:#dddddd;text-align:center;}
+          .key{width:160px;height:70px;margin-top:8px;background-color:#243c35;border-radius:15px;justify-content:center;align-items:center;}
+          .key text{font-size:16px;color:#ffffff;text-align:center;}
+          .hint{width:160px;height:45px;font-size:14px;color:#aaaaaa;text-align:center;}
+          </style>
+          EOF
+      - name: Install dependencies and build
+        working-directory: watch
+        run: |
+          npm install --no-audit --no-fund
+          npm run build
+          find dist -type f -name '*.rpk'
+      - uses: actions/upload-artifact@v4
+        with:
+          name: FloyaAI-0.4-RPK
+          path: watch/dist/**/*.rpk
+          if-no-files-found: error
