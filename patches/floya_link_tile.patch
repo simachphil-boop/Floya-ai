@@ -1,0 +1,69 @@
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -1376,6 +1376,17 @@
+             </intent-filter>
+         </activity-alias>
+ 
++        <service
++            android:name=".activities.quicksettings.FloyaLinkTileService"
++            android:exported="true"
++            android:icon="@drawable/ic_devices_other"
++            android:label="Floya AI"
++            android:permission="android.permission.BIND_QUICK_SETTINGS_TILE">
++            <intent-filter>
++                <action android:name="android.service.quicksettings.action.QS_TILE" />
++            </intent-filter>
++        </service>
++
+         <!-- Quick Settings preset tiles (API 24+). Each tile is independently assignable
+              to a device setting via QuickSettingsTilesActivity. -->
+         <service
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/quicksettings/FloyaLinkTileService.kt b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/quicksettings/FloyaLinkTileService.kt
+new file mode 100644
+--- /dev/null
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/quicksettings/FloyaLinkTileService.kt
+@@ -0,0 +1,44 @@
++package nodomain.freeyourgadget.gadgetbridge.activities.quicksettings
++
++import android.service.quicksettings.Tile
++import android.service.quicksettings.TileService
++import android.widget.Toast
++import nodomain.freeyourgadget.gadgetbridge.GBApplication
++import nodomain.freeyourgadget.gadgetbridge.devices.xiaomi.watches.MiBand9Coordinator
++import java.util.UUID
++
++class FloyaLinkTileService : TileService() {
++    override fun onStartListening() {
++        super.onStartListening()
++        qsTile?.apply {
++            state = Tile.STATE_INACTIVE
++            updateTile()
++        }
++    }
++
++    override fun onClick() {
++        super.onClick()
++        if (isLocked) {
++            unlockAndRun { openFloyaLink() }
++        } else {
++            openFloyaLink()
++        }
++    }
++
++    private fun openFloyaLink() {
++        val band = GBApplication.app().deviceManager.devices.singleOrNull {
++            it.isInitialized && it.deviceCoordinator is MiBand9Coordinator
++        }
++        if (band == null) {
++            Toast.makeText(this, "Подключите один Xiaomi Smart Band 9 в Floya AI", Toast.LENGTH_SHORT).show()
++            return
++        }
++
++        GBApplication.deviceService(band).onAppStart(FLOYA_APP_UUID, true)
++        Toast.makeText(this, "Откройте Floya AI на браслете", Toast.LENGTH_SHORT).show()
++    }
++
++    private companion object {
++        val FLOYA_APP_UUID: UUID = UUID.nameUUIDFromBytes("com.floya.ai.band9".toByteArray(Charsets.UTF_8))
++    }
++}

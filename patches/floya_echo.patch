@@ -85,10 +85,10 @@ index 00438eb..06ab03e 100644
      }
 diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/FloyaPocketPal.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/FloyaPocketPal.java
 new file mode 100644
-index 0000000..19e9691
+index 0000000..d66ec3a
 --- /dev/null
 +++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/FloyaPocketPal.java
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,114 @@
 +package nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.services;
 +
 +import org.json.JSONArray;
@@ -122,11 +122,11 @@ index 0000000..19e9691
 +        }
 +        final JSONArray messages = new JSONArray()
 +                .put(new JSONObject().put("role", "system").put("content",
-+                        "Отвечай кратко, понятно и по-русски. Дай до двух коротких предложений. "
++                        "Отвечай понятно и по-русски. Дай до шести коротких предложений. "
 +                                + "Если не уверен, скажи об этом."))
 +                .put(new JSONObject().put("role", "user").put("content", question));
 +        final JSONObject body = new JSONObject().put("model", model).put("messages", messages)
-+                .put("stream", false).put("max_tokens", 128).put("temperature", 0.2)
++                .put("stream", false).put("max_tokens", 320).put("temperature", 0.2)
 +                .put("chat_template_kwargs", new JSONObject().put("enable_thinking", false));
 +        final JSONArray choices = request("/chat/completions", body, COMPLETION_READ_TIMEOUT_MS)
 +                .optJSONArray("choices");
@@ -148,8 +148,7 @@ index 0000000..19e9691
 +            }
 +            throw new BackendException("Модель вернула пустой ответ");
 +        }
-+        final int length = result.codePointCount(0, result.length());
-+        return length <= 140 ? result : result.substring(0, result.offsetByCodePoints(0, 139)) + "…";
++        return result;
 +    }
 +
 +    private static JSONObject request(final String path, final JSONObject body, final int readTimeoutMs)
@@ -205,7 +204,7 @@ index 0000000..19e9691
 +    }
 +}
 diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
-index 5cf5ec5..aeecb4d 100644
+index 5cf5ec5..8add88a 100644
 --- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
 +++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
 @@ -16,11 +16,19 @@
@@ -236,15 +235,13 @@ index 5cf5ec5..aeecb4d 100644
  
  import nodomain.freeyourgadget.gadgetbridge.R;
  import nodomain.freeyourgadget.gadgetbridge.deviceevents.GBDeviceEventAppInfo;
-@@ -47,6 +56,7 @@ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkMessage;
+@@ -47,4 +56,5 @@ import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkMessage;
  import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.RpkSessionEnd;
  import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.XiaomiProto;
  import nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.XiaomiSupport;
 +import nodomain.freeyourgadget.gadgetbridge.util.AndroidUtils;
  import nodomain.freeyourgadget.gadgetbridge.util.GB;
- 
- public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDataUploadService.Callback {
-@@ -63,6 +73,15 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+@@ -63,6 +73,18 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
      public static final int CMD_RPK_LAUNCHED = 6;
      public static final int CMD_RPK_SESSION_END = 7;
      public static final int CMD_RPK_MESSAGE = 8;
@@ -253,6 +250,9 @@ index 5cf5ec5..aeecb4d 100644
 +    private static final String FLOYA_APP_ID = "com.floya.ai.band9";
 +    private static final byte[] FLOYA_LAUNCH_PAYLOAD = "FLOYA_LINK_READY".getBytes(StandardCharsets.UTF_8);
 +    private static final int MAX_FLOYA_PAYLOAD_BYTES = 1024;
++    private static final int MAX_FLOYA_ANSWER_CODE_POINTS = 900;
++    private static final int FLOYA_PART_CODE_POINTS = 70;
++    private static final int MAX_SINGLE_FLOYA_ANSWER_PAYLOAD_BYTES = 480;
 +    private static final long FLOYA_REQUEST_WAKE_LOCK_MS = 50_000L;
 +
 +    private final AtomicBoolean floyaGenerating = new AtomicBoolean();
@@ -260,7 +260,7 @@ index 5cf5ec5..aeecb4d 100644
  
      // Messages waiting for CMD_RPK_LAUNCHED, by rpk id, oldest first
      private final Map<String, Queue<byte[]>> pendingMessages = new HashMap<>();
-@@ -83,6 +102,13 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+@@ -83,6 +105,13 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
      @Override
      public void handleCommand(final XiaomiProto.Command cmd) {
          switch (cmd.getSubtype()) {
@@ -274,7 +274,7 @@ index 5cf5ec5..aeecb4d 100644
              case CMD_RPK_LAUNCHED:
                  onWearAppLaunched(cmd.getRpk().getRpkDel());
                  return;
-@@ -115,6 +141,124 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+@@ -115,6 +144,163 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
          LOG.warn("Unknown rpk command {}: {}", cmd.getSubtype(), GB.hexdump(cmd.toByteArray()));
      }
  
@@ -365,7 +365,11 @@ index 5cf5ec5..aeecb4d 100644
 +                    connection.runOnQueue("Floya answer", () -> {
 +                        if (generation == floyaConnectionGeneration) {
 +                            try {
-+                                sendFloyaResponse(app, id, error ? "error" : "answer", result);
++                                if (error) {
++                                    sendFloyaResponse(app, id, "error", result);
++                                } else {
++                                    sendFloyaAnswer(app, id, result);
++                                }
 +                            } catch (final JSONException e) {
 +                                LOG.warn("Could not encode Floya answer", e);
 +                            }
@@ -386,6 +390,41 @@ index 5cf5ec5..aeecb4d 100644
 +        });
 +    }
 +
++    private void sendFloyaAnswer(final RpkInfoList app, final String id, final String text) throws JSONException {
++        final RpkInfoList ref = rpkRef(FLOYA_APP_ID, app.getSha());
++        for (final byte[] payload : buildFloyaAnswerPayloads(id, text)) {
++            getSupport().sendCommand("Floya answer", buildMessageCommand(ref, payload));
++        }
++    }
++
++    static List<byte[]> buildFloyaAnswerPayloads(final String id, final String text) throws JSONException {
++        final int length = text.codePointCount(0, text.length());
++        final String answer = length <= MAX_FLOYA_ANSWER_CODE_POINTS ? text
++                : text.substring(0, text.offsetByCodePoints(0, MAX_FLOYA_ANSWER_CODE_POINTS - 1)) + "…";
++        final byte[] whole = encodeFloyaResponse(new JSONObject().put("type", "answer").put("id", id).put("text", answer));
++        if (whole.length <= MAX_SINGLE_FLOYA_ANSWER_PAYLOAD_BYTES) {
++            return Collections.singletonList(whole);
++        }
++
++        // A JSON control-character escape occupies up to six bytes per code point.
++        final int count = Math.min(length, MAX_FLOYA_ANSWER_CODE_POINTS);
++        final int total = (count + FLOYA_PART_CODE_POINTS - 1) / FLOYA_PART_CODE_POINTS;
++        final List<byte[]> parts = new ArrayList<>(total);
++        int start = 0;
++        for (int index = 0; index < total; index++) {
++            final int size = Math.min(FLOYA_PART_CODE_POINTS, count - index * FLOYA_PART_CODE_POINTS);
++            final int end = answer.offsetByCodePoints(start, size);
++            parts.add(encodeFloyaResponse(new JSONObject().put("type", "answer_part").put("id", id)
++                    .put("index", index).put("total", total).put("text", answer.substring(start, end))));
++            start = end;
++        }
++        return parts;
++    }
++
++    private static byte[] encodeFloyaResponse(final JSONObject response) {
++        return response.toString().getBytes(StandardCharsets.UTF_8);
++    }
++
 +    private void sendFloyaResponse(final RpkInfoList app, final String id, final String type, final String text)
 +            throws JSONException {
 +        final JSONObject response = new JSONObject().put("type", type).put("id", id);
@@ -393,13 +432,13 @@ index 5cf5ec5..aeecb4d 100644
 +            response.put("text", text);
 +        }
 +        getSupport().sendCommand("Floya " + type, buildMessageCommand(rpkRef(FLOYA_APP_ID, app.getSha()),
-+                response.toString().getBytes(StandardCharsets.UTF_8)));
++                encodeFloyaResponse(response)));
 +    }
 +
      /**
       * Send a message to an app installed on the band, as observed between the official app and the band:
       * launch the app (CMD_RPK_LAUNCH), wait for CMD_RPK_LAUNCHED, send CMD_RPK_MESSAGE, end with CMD_RPK_SESSION_END.
-@@ -134,6 +278,16 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+@@ -134,6 +320,16 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
          launchWearApp(appId);
      }
  
@@ -416,7 +455,7 @@ index 5cf5ec5..aeecb4d 100644
      private void launchWearApp(final String appId) {
          LOG.debug("Launching {}", appId);
          // The official app sends the package of the app on the band as launch target; the band also accepts the rpk id
-@@ -162,11 +316,16 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
+@@ -162,11 +358,16 @@ public class XiaomiRpkService extends AbstractXiaomiService implements XiaomiDat
          for (final byte[] payload : payloads) {
              getSupport().sendCommand("wear app message " + app.getId(), buildMessageCommand(ref, payload));
          }
@@ -435,10 +474,15 @@ index 5cf5ec5..aeecb4d 100644
          pendingMessages.clear();
          awaitingList.clear();
 diff --git a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkMessageFlowTest.java b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkMessageFlowTest.java
-index 6e0cb0e..aaf30f8 100644
+index 6e0cb0e..d3cf37f 100644
 --- a/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkMessageFlowTest.java
 +++ b/app/src/test/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkMessageFlowTest.java
-@@ -13,10 +13,12 @@ import org.robolectric.annotation.Config;
+@@ -5,3 +5,4 @@ import com.google.protobuf.ByteString;
++import org.json.JSONObject;
+ import org.junit.Assert;
+ import org.junit.Before;
+ import org.junit.Test;
+@@ -13,10 +14,12 @@ import org.robolectric.annotation.Config;
  
  import java.nio.charset.StandardCharsets;
  import java.util.List;
@@ -451,7 +495,7 @@ index 6e0cb0e..aaf30f8 100644
  import nodomain.freeyourgadget.gadgetbridge.proto.xiaomi.XiaomiProto;
  import nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.XiaomiSupport;
  import nodomain.freeyourgadget.gadgetbridge.test.GBTestApplication;
-@@ -29,6 +31,9 @@ import nodomain.freeyourgadget.gadgetbridge.test.GBTestApplication;
+@@ -29,6 +32,9 @@ import nodomain.freeyourgadget.gadgetbridge.test.GBTestApplication;
  @Config(sdk = 24, application = GBTestApplication.class)
  public class XiaomiRpkMessageFlowTest {
      private static final String APP_ID = "org.example.watchapp";
@@ -461,7 +505,7 @@ index 6e0cb0e..aaf30f8 100644
      private static final ByteString SHA = ByteString.copyFrom(new byte[20]);
      private static final byte[] PAYLOAD = "{\"value\":1}".getBytes(StandardCharsets.UTF_8);
  
-@@ -90,6 +95,68 @@ public class XiaomiRpkMessageFlowTest {
+@@ -90,6 +96,102 @@ public class XiaomiRpkMessageFlowTest {
          Assert.assertTrue(sentCommands().isEmpty());
      }
  
@@ -515,6 +559,40 @@ index 6e0cb0e..aaf30f8 100644
 +                .build());
 +        Mockito.verify(support, Mockito.never()).sendCommand(Mockito.anyString(), Mockito.anyInt(), Mockito.anyInt());
 +        Assert.assertTrue(sentCommands().isEmpty());
++    }
++
++    @Test
++    public void shortFloyaAnswerUsesTheExistingEnvelope() throws Exception {
++        final byte[] payload = singlePayload(XiaomiRpkService.buildFloyaAnswerPayloads("1", "Short answer"));
++        final JSONObject answer = new JSONObject(new String(payload, StandardCharsets.UTF_8));
++        Assert.assertEquals("answer", answer.getString("type"));
++        Assert.assertEquals("1", answer.getString("id"));
++        Assert.assertEquals("Short answer", answer.getString("text"));
++    }
++
++    @Test
++    public void floyaPartsPreserveUnicodeAndFitThePayloadBudget() throws Exception {
++        final String text = "\u0001𐐷й\n".repeat(240);
++        final String id = "12345678901234567890";
++        final List<byte[]> payloads = XiaomiRpkService.buildFloyaAnswerPayloads(id, text);
++        Assert.assertTrue(payloads.size() > 1 && payloads.size() <= 16);
++        final StringBuilder combined = new StringBuilder();
++        for (int index = 0; index < payloads.size(); index++) {
++            final byte[] payload = payloads.get(index);
++            Assert.assertTrue(payload.length < 512);
++            final JSONObject part = new JSONObject(new String(payload, StandardCharsets.UTF_8));
++            Assert.assertEquals("answer_part", part.getString("type"));
++            Assert.assertEquals(id, part.getString("id"));
++            Assert.assertEquals(index, part.getInt("index"));
++            Assert.assertEquals(payloads.size(), part.getInt("total"));
++            combined.append(part.getString("text"));
++        }
++        Assert.assertEquals(text.substring(0, text.offsetByCodePoints(0, 899)) + "…", combined.toString());
++    }
++
++    private static byte[] singlePayload(final List<byte[]> payloads) {
++        Assert.assertEquals(1, payloads.size());
++        return payloads.get(0);
 +    }
 +
 +    private static XiaomiProto.Command incomingMessage(final String appId, final ByteString payload) {

@@ -20,7 +20,9 @@
       <text class="navigation" onclick="openDiagnostics">Проверить связь</text>
     </div>
     <div elif="{{screen === 'answer'}}" class="panel">
-      <text class="answer">{{answerText}}</text>
+      <scroll class="answer-scroll" scroll-y="true">
+        <text class="answer">{{answerText}}</text>
+      </scroll>
       <text class="key" onclick="openChat">К вопросу</text>
     </div>
     <div else class="panel">
@@ -35,7 +37,7 @@
 
 <script>
 import interconnect from '@system.interconnect'
-import { LINK_READY, PING, PONG, formatFailure, readMessage } from '../../common/protocol.mjs'
+import { LINK_READY, PING, PONG, collectAnswerPart, formatFailure, readMessage } from '../../common/protocol.mjs'
 
 const RESPONSE_TIMEOUT_MS = 10000
 const LINK_CHECK_TIMEOUT_MS = 3000
@@ -80,6 +82,9 @@ export default {
       if (reply.type === 'received') {
         this.phoneReceivedQuestion = true
         this.answerText = 'Телефон получил вопрос. Ждём PocketPal…'
+      } else if (reply.type === 'answer_part') {
+        const answer = collectAnswerPart(this.answerParts, reply)
+        if (answer !== null) this.showAnswer(answer)
       } else if ((reply.type === 'answer' || reply.type === 'error') && typeof reply.text === 'string') {
         this.showAnswer(reply.text)
       }
@@ -154,6 +159,7 @@ export default {
     if (!question || this.questionId) return
     const id = String(Date.now())
     this.questionId = id
+    this.answerParts = []
     this.phoneReceivedQuestion = false
     this.answerText = 'Отправляем вопрос…'
     this.screen = 'answer'
@@ -171,6 +177,7 @@ export default {
   showAnswer(text) {
     clearTimeout(this.questionTimeout)
     this.questionId = null
+    this.answerParts = []
     this.answerText = text
     this.screen = 'answer'
   },
@@ -267,7 +274,8 @@ export default {
 .preview { width: 165px; height: 55px; lines: 2; color: #ffffff; font-size: 15px; }
 .chat-list { width: 165px; height: 224px; flex-direction: column; }
 .key-row { width: 165px; height: 46px; flex-direction: row; }
-.answer { width: 165px; height: 285px; color: #ffffff; font-size: 16px; lines: 12; }
+.answer-scroll { width: 165px; height: 285px; flex-direction: column; }
+.answer { width: 165px; flex-shrink: 0; color: #ffffff; font-size: 16px; }
 .key { width: 165px; height: 44px; border-radius: 9px; background-color: #2453c6; color: #ffffff; text-align: center; font-size: 20px; }
 .letter { width: 51px; margin-right: 4px; }
 .control { width: 55px; height: 43px; color: #dbeafe; text-align: center; font-size: 14px; }
