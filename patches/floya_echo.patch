@@ -85,11 +85,13 @@ index 00438eb..06ab03e 100644
      }
 diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/FloyaPocketPal.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/FloyaPocketPal.java
 new file mode 100644
-index 0000000..d66ec3a
+index 0000000..d23bbe4
 --- /dev/null
 +++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/FloyaPocketPal.java
-@@ -0,0 +1,114 @@
+@@ -0,0 +1,146 @@
 +package nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.services;
++
++import android.content.Context;
 +
 +import org.json.JSONArray;
 +import org.json.JSONException;
@@ -110,8 +112,20 @@ index 0000000..d66ec3a
 +
 +    private FloyaPocketPal() {}
 +
-+    static String answer(final String question) throws IOException, JSONException {
-+        final JSONArray models = request("/models", null, MODEL_READ_TIMEOUT_MS).optJSONArray("data");
++    static String answer(final Context context, final String question) throws IOException, JSONException {
++        final boolean online = FloyaOnlineSettings.isEnabled(context);
++        if (online) {
++            try {
++                final FloyaOnlineSettings.Configuration config = FloyaOnlineSettings.configuration(context);
++                return completion(config.endpoint.toURL(), config.model, question, config.token, 12_000);
++            } catch (final IOException | JSONException e) {
++                if (!FloyaOnlineSettings.hasLocalFallback(context)) {
++                    throw e instanceof BackendException ? (BackendException) e
++                            : new BackendException("Онлайн-провайдер не ответил");
++                }
++            }
++        }
++        final JSONArray models = request(new URL(API + "/models"), null, null, MODEL_READ_TIMEOUT_MS).optJSONArray("data");
 +        if (models == null) {
 +            throw new BackendException("Сервер вернул неожиданный список моделей");
 +        }
@@ -120,15 +134,27 @@ index 0000000..d66ec3a
 +        if (model.isBlank()) {
 +            throw new BackendException("Сервер не предоставил активную модель");
 +        }
++        return completion(new URL(API + "/chat/completions"), model, question, null,
++                online ? 24_000 : COMPLETION_READ_TIMEOUT_MS);
++    }
++
++    private static String completion(final URL endpoint, final String model, final String question, final String token,
++                                     final int timeout)
++            throws IOException, JSONException {
 +        final JSONArray messages = new JSONArray()
 +                .put(new JSONObject().put("role", "system").put("content",
 +                        "Отвечай понятно и по-русски. Дай до шести коротких предложений. "
 +                                + "Если не уверен, скажи об этом."))
 +                .put(new JSONObject().put("role", "user").put("content", question));
 +        final JSONObject body = new JSONObject().put("model", model).put("messages", messages)
-+                .put("stream", false).put("max_tokens", 320).put("temperature", 0.2)
-+                .put("chat_template_kwargs", new JSONObject().put("enable_thinking", false));
-+        final JSONArray choices = request("/chat/completions", body, COMPLETION_READ_TIMEOUT_MS)
++                .put("stream", false).put("max_tokens", 320).put("temperature", 0.2);
++        if (token == null) {
++            body.put("chat_template_kwargs", new JSONObject().put("enable_thinking", false));
++        } else if ("api.deepseek.com".equalsIgnoreCase(endpoint.getHost())) {
++            body.put("thinking", new JSONObject().put("type", "disabled"));
++            body.put("safety_check", new JSONObject().put("level", "high"));
++        }
++        final JSONArray choices = request(endpoint, body, token, timeout)
 +                .optJSONArray("choices");
 +        final JSONObject choice = choices == null ? null : choices.optJSONObject(0);
 +        final JSONObject message = choice == null ? null : choice.optJSONObject("message");
@@ -151,13 +177,19 @@ index 0000000..d66ec3a
 +        return result;
 +    }
 +
-+    private static JSONObject request(final String path, final JSONObject body, final int readTimeoutMs)
-+            throws IOException, JSONException {
-+        final HttpURLConnection connection = (HttpURLConnection) new URL(API + path).openConnection(Proxy.NO_PROXY);
++    private static JSONObject request(final URL endpoint, final JSONObject body, final String token, final int readTimeoutMs)
++            throws IOException {
++        final HttpURLConnection connection = (HttpURLConnection) endpoint.openConnection(Proxy.NO_PROXY);
 +        try {
 +            connection.setInstanceFollowRedirects(false);
 +            connection.setConnectTimeout(2500);
 +            connection.setReadTimeout(readTimeoutMs);
++            if (token != null) {
++                if (!"https".equals(endpoint.getProtocol())) {
++                    throw new BackendException("Для ключа API необходим HTTPS");
++                }
++                connection.setRequestProperty("Authorization", "Bearer " + token);
++            }
 +            if (body != null) {
 +                final byte[] json = body.toString().getBytes(StandardCharsets.UTF_8);
 +                connection.setRequestMethod("POST");
@@ -204,7 +236,7 @@ index 0000000..d66ec3a
 +    }
 +}
 diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
-index 5cf5ec5..8add88a 100644
+index 5cf5ec5..91c825b 100644
 --- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
 +++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/XiaomiRpkService.java
 @@ -16,11 +16,19 @@
@@ -339,7 +371,7 @@ index 5cf5ec5..8add88a 100644
 +                String answer;
 +                boolean failed = false;
 +                try {
-+                    answer = FloyaPocketPal.answer(question);
++                    answer = FloyaPocketPal.answer(getSupport().getContext(), question);
 +                    LOG.debug("Local PocketPal request completed");
 +                } catch (final SocketTimeoutException e) {
 +                    failed = true;
@@ -608,3 +640,227 @@ index 6e0cb0e..d3cf37f 100644
      private List<XiaomiProto.Command> sentCommands() {
          final ArgumentCaptor<XiaomiProto.Command> captor = ArgumentCaptor.forClass(XiaomiProto.Command.class);
          Mockito.verify(support, Mockito.atLeast(0)).sendCommand(Mockito.anyString(), captor.capture());
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/SettingsActivity.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/SettingsActivity.java
+index 0d04385..c3ae6e1 100644
+--- a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/SettingsActivity.java
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/activities/SettingsActivity.java
+@@ -66,3 +66,4 @@ import javax.inject.Inject;
++import nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.services.FloyaOnlineSettings;
+ import nodomain.freeyourgadget.gadgetbridge.BuildConfig;
+ import nodomain.freeyourgadget.gadgetbridge.GBApplication;
+ import nodomain.freeyourgadget.gadgetbridge.Logging;
+@@ -161,6 +162,16 @@ public class SettingsActivity extends AbstractSettingsActivityV2 implements Acti
+         @Override
+         public void onCreatePreferences(final Bundle savedInstanceState, final String rootKey) {
+             setPreferencesFromResource(R.xml.preferences, rootKey);
++            if (rootKey == null && "com.floya.ai.band9".equals(requireContext().getPackageName())) {
++                final Preference floya = new Preference(requireContext());
++                floya.setTitle("Модель Floya");
++                floya.setSummary("Локальная модель или онлайн-провайдер");
++                floya.setOnPreferenceClickListener(preference -> {
++                    FloyaOnlineSettings.show(requireContext());
++                    return true;
++                });
++                getPreferenceScreen().addPreference(floya);
++            }
+             index(R.xml.preferences);
+             index(R.xml.dashboard_preferences, R.string.bottom_nav_dashboard);
+             index(R.xml.about_user, R.string.activity_prefs_about_you);
+diff --git a/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/FloyaOnlineSettings.java b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/FloyaOnlineSettings.java
+new file mode 100644
+index 0000000..f666327
+--- /dev/null
++++ b/app/src/main/java/nodomain/freeyourgadget/gadgetbridge/service/devices/xiaomi/services/FloyaOnlineSettings.java
+@@ -0,0 +1,176 @@
++package nodomain.freeyourgadget.gadgetbridge.service.devices.xiaomi.services;
++
++import android.content.Context;
++import android.content.SharedPreferences;
++import android.text.InputType;
++import android.widget.CheckBox;
++import android.widget.EditText;
++import android.widget.LinearLayout;
++import android.widget.ScrollView;
++import android.widget.Toast;
++
++import androidx.appcompat.app.AlertDialog;
++
++import org.json.JSONException;
++import org.json.JSONObject;
++
++import java.net.URI;
++
++import nodomain.freeyourgadget.gadgetbridge.externalservices.ApiTokenStore;
++
++public final class FloyaOnlineSettings {
++    private static final String DEFAULT_ENDPOINT = "https://api.deepseek.com/chat/completions";
++    private static final String DEFAULT_MODEL = "deepseek-flash";
++    private static final String PREFS = "floya_provider";
++    private static final String TOKEN_PREFS = "floya_provider_token";
++
++    private FloyaOnlineSettings() {}
++
++    static boolean hasLocalFallback(final Context context) {
++        return preferences(context).getBoolean("local_fallback", false);
++    }
++
++    static boolean isEnabled(final Context context) {
++        return preferences(context).getBoolean("online", false);
++    }
++
++    static Configuration configuration(final Context context) throws FloyaPocketPal.BackendException {
++        final SharedPreferences prefs = preferences(context);
++        try {
++            final URI endpoint = endpoint(prefs.getString("endpoint", DEFAULT_ENDPOINT));
++            final String model = prefs.getString("model", DEFAULT_MODEL);
++            final String stored = new ApiTokenStore(context, TOKEN_PREFS).getApiToken();
++            if (stored == null) {
++                throw new FloyaPocketPal.BackendException("Добавьте ключ API в настройках Floya на телефоне");
++            }
++            final JSONObject credentials = new JSONObject(stored);
++            if (!endpoint.toString().equals(credentials.getString("endpoint"))) {
++                throw new FloyaPocketPal.BackendException("Введите ключ для текущего адреса провайдера");
++            }
++            return new Configuration(endpoint, model, credentials.getString("key"));
++        } catch (final RuntimeException | JSONException e) {
++            throw new FloyaPocketPal.BackendException("Проверьте настройки и ключ API Floya на телефоне");
++        }
++    }
++
++    private static SharedPreferences preferences(final Context context) {
++        return context.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
++    }
++
++    private static URI endpoint(final String input) {
++        final URI uri = URI.create(input);
++        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null
++                || uri.getUserInfo() != null || uri.getQuery() != null || uri.getFragment() != null
++                || uri.getPath() == null || !uri.getPath().endsWith("/chat/completions")) {
++            throw new IllegalArgumentException("Invalid endpoint");
++        }
++        return uri;
++    }
++
++    public static void show(final Context context) {
++        final SharedPreferences prefs = preferences(context);
++        final LinearLayout form = new LinearLayout(context);
++        form.setOrientation(LinearLayout.VERTICAL);
++        final int margin = (int) (24 * context.getResources().getDisplayMetrics().density);
++        form.setPadding(margin, 0, margin, 0);
++        final EditText url = field(form, "Полный HTTPS-адрес /chat/completions",
++                prefs.getString("endpoint", DEFAULT_ENDPOINT), InputType.TYPE_TEXT_VARIATION_URI);
++        final EditText model = field(form, "Модель", prefs.getString("model", DEFAULT_MODEL),
++                InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
++        final EditText key = field(form, "Новый ключ API (пусто — сохранить текущий)", "",
++                InputType.TYPE_TEXT_VARIATION_PASSWORD);
++        key.setSaveEnabled(false);
++        key.setImportantForAutofill(EditText.IMPORTANT_FOR_AUTOFILL_NO);
++        final CheckBox online = new CheckBox(context);
++        online.setText("Отправлять вопросы указанному провайдеру. Запросы могут быть платными.");
++        online.setChecked(isEnabled(context));
++        form.addView(online);
++        final CheckBox fallback = new CheckBox(context);
++        fallback.setText("Использовать локальную модель при ошибке онлайн-провайдера");
++        fallback.setChecked(hasLocalFallback(context));
++        form.addView(fallback);
++        final ScrollView scroll = new ScrollView(context);
++        scroll.addView(form);
++        final AlertDialog dialog = new AlertDialog.Builder(context)
++                .setTitle("Модель Floya")
++                .setView(scroll)
++                .setNegativeButton(android.R.string.cancel, null)
++                .setNeutralButton("Удалить ключ", null)
++                .setPositiveButton(android.R.string.ok, null)
++                .create();
++        dialog.show();
++        dialog.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(view -> {
++            try {
++                new ApiTokenStore(context, TOKEN_PREFS).clearTokens();
++                prefs.edit().putBoolean("online", false).apply();
++                dialog.dismiss();
++            } catch (final RuntimeException e) {
++                Toast.makeText(context, "Не удалось удалить ключ Floya", Toast.LENGTH_SHORT).show();
++            }
++        });
++        dialog.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(view -> {
++            final URI address;
++            try {
++                address = endpoint(url.getText().toString().trim());
++            } catch (final IllegalArgumentException e) {
++                url.setError("Укажите полный HTTPS-адрес /chat/completions");
++                return;
++            }
++            final String name = model.getText().toString().trim();
++            if (name.isEmpty() || name.length() > 128) {
++                model.setError("Укажите имя модели до 128 символов");
++                return;
++            }
++            final String token = key.getText().toString().trim();
++            if (!token.isEmpty() && !token.matches("[!-~]{1,2048}")) {
++                key.setError("Проверьте ключ API");
++                return;
++            }
++            try {
++                final ApiTokenStore tokens = new ApiTokenStore(context, TOKEN_PREFS);
++                if (token.isEmpty() && !address.toString().equals(prefs.getString("endpoint", DEFAULT_ENDPOINT))) {
++                    if (online.isChecked()) {
++                        key.setError("Для нового адреса введите ключ заново");
++                        return;
++                    }
++                    tokens.clearTokens();
++                }
++                if (!token.isEmpty()) {
++                    tokens.saveToken(new JSONObject().put("endpoint", address.toString()).put("key", token).toString());
++                }
++                if (online.isChecked() && !tokens.isLoggedIn()) {
++                    key.setError("Введите ключ API");
++                    return;
++                }
++                prefs.edit().putString("endpoint", address.toString()).putString("model", name)
++                        .putBoolean("online", online.isChecked()).putBoolean("local_fallback", fallback.isChecked()).apply();
++                dialog.dismiss();
++            } catch (final RuntimeException | JSONException e) {
++                Toast.makeText(context, "Не удалось сохранить настройки Floya", Toast.LENGTH_SHORT).show();
++            }
++        });
++    }
++
++    private static EditText field(final LinearLayout form, final String label, final String value, final int variation) {
++        final EditText field = new EditText(form.getContext());
++        field.setSingleLine();
++        field.setInputType(InputType.TYPE_CLASS_TEXT | variation);
++        field.setHint(label);
++        field.setText(value);
++        form.addView(field);
++        return field;
++    }
++
++    // Avoid a record: its generated toString would expose the token.
++    static final class Configuration {
++        final URI endpoint;
++        final String model;
++        final String token;
++
++        private Configuration(final URI endpoint, final String model, final String token) {
++            this.endpoint = endpoint;
++            this.model = model;
++            this.token = token;
++        }
++    }
++}
+diff --git a/app/src/main/res/xml/network_security_config.xml b/app/src/main/res/xml/network_security_config.xml
+index 8a76775..e0a11fc 100644
+--- a/app/src/main/res/xml/network_security_config.xml
++++ b/app/src/main/res/xml/network_security_config.xml
+@@ -6,4 +6,11 @@
+             <certificates src="user" />
+         </trust-anchors>
+     </base-config>
++    <domain-config cleartextTrafficPermitted="false">
++        <domain>api.deepseek.com</domain>
++        <domain>router.huggingface.co</domain>
++        <trust-anchors>
++            <certificates src="system" />
++        </trust-anchors>
++    </domain-config>
+ </network-security-config>

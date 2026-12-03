@@ -1,6 +1,6 @@
 # Floya AI
 
-Xiaomi Smart Band 9 ↔ Android assistant, with a local OpenAI-compatible server providing answers on the phone.
+Xiaomi Smart Band 9 ↔ Android assistant, with the Android app forwarding questions to the selected model.
 
 ## Install
 
@@ -15,9 +15,13 @@ Xiaomi Smart Band 9 ↔ Android assistant, with a local OpenAI-compatible server
 3. On the band, scroll down to a character and tap its key. Each row has up to three separate keys. The list stays at the same position while typing. Use **РУ/EN** to change the keyboard and **Спросить** to send. The reply appears above **К вопросу**. Each question starts a new model conversation.
 4. Use **Проверить связь** on the band to open the existing Ping and diagnostics screen.
 
+### Use online DeepSeek
+
+In the phone app, open **Settings → Модель Floya**. For the official API, use `https://api.deepseek.com/chat/completions` and `deepseek-flash`. Enter your API key on the phone and enable online requests. Your questions go to the selected provider. The local model remains available by turning off online requests or by explicitly enabling local fallback. [DeepSeek API pricing](https://api-docs.deepseek.com/quick_start/pricing/) · [DeepSeek terms](https://cdn.deepseek.com/policies/en-US/deepseek-terms-of-use.html)
+
 ### Reopen Floya after leaving it on the band
 
-Floya checks the interconnect state again when its screen opens. If the Band 9 firmware reports a closed session, return to the watch face and, on the phone, open **Gadgetbridge → Smart Band 9 → App manager → Floya AI → Start**. Gadgetbridge opens Floya using the existing authenticated RPK launch. Automate's external launch remains available.
+Floya checks the interconnect state again when its screen opens. If the Band 9 firmware reports a closed session, use the **Floya AI** tile in Android Quick Settings, then open Floya on the band. To add the tile, fully expand Quick Settings and open its editor. **Gadgetbridge → Smart Band 9 → App manager → Floya AI → Start** sends the same authenticated launch command. On tested firmware, the session may close when you swipe out of Floya. [Xiaomi interconnect API](https://iot.mi.com/vela/quickapp/en/features/network/interconnect.html)
 
 ### Use Floya with the phone screen off
 
@@ -25,7 +29,7 @@ In PocketPal settings, turn off **Auto Offload/Load** so the model stays loaded 
 
 If PocketPal stops serving in the background on Huawei, open Android **Settings → App launch → PocketPal → Manage manually** and enable **Run in background**. Menu names vary by Android version. [Huawei background app guide](https://consumer.huawei.com/nz/support/content/en-us00428704/)
 
-**Телефон получил вопрос** means Gadgetbridge received the request and is waiting for the local model server. If the band never shows this message, check the Floya link with **Ping phone**. If PocketPal becomes unreachable, open it again, load the model, and verify **Serving** before repeating the test.
+**Телефон получил вопрос** means Gadgetbridge received the request and is waiting for the selected model. If the band never shows this message, check the Floya link with **Ping phone**. If PocketPal becomes unreachable, open it again, load the model, and verify **Serving** before repeating the test.
 
 ## Check on a Smart Band 9
 

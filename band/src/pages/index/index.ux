@@ -81,7 +81,7 @@ export default {
       if (!this.questionId || !reply || reply.id !== this.questionId) return
       if (reply.type === 'received') {
         this.phoneReceivedQuestion = true
-        this.answerText = 'Телефон получил вопрос. Ждём PocketPal…'
+        this.answerText = 'Телефон получил вопрос. Ждём ответ модели…'
       } else if (reply.type === 'answer_part') {
         const answer = collectAnswerPart(this.answerParts, reply)
         if (answer !== null) this.showAnswer(answer)
@@ -164,7 +164,7 @@ export default {
     this.answerText = 'Отправляем вопрос…'
     this.screen = 'answer'
     this.questionTimeout = setTimeout(() => {
-      this.showAnswer(this.phoneReceivedQuestion ? 'PocketPal не ответил вовремя' : 'Телефон не подтвердил получение вопроса')
+      this.showAnswer(this.phoneReceivedQuestion ? 'Модель не ответила вовремя' : 'Телефон не подтвердил получение вопроса')
     }, 50000)
     this.connection.send({
       data: { type: 'ask', id, text: question },
